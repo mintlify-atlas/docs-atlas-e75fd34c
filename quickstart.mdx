@@ -1,5 +1,5 @@
 ---
-title: "Restaurant API Quickstart: Up and Running Fast"
+title: "Restaurant API Quickstart: Run and Authenticate Locally"
 sidebarTitle: "Quickstart"
 description: "Clone, configure, and run the Restaurant API locally in minutes — then make your first authenticated call to retrieve the live table layout."
 ---
@@ -97,7 +97,7 @@ This guide walks you through every step needed to get the Restaurant API running
     | **Users** | `admin` / `Admin123!` (role: `Admin`) |
     | **Zones** | Terrace, VIP, Indoor, Outdoor |
     | **Turns** | General Turn (08:00–23:00) |
-    | **Tables** | T1 (Terrace, cap. 2), T2 (Terrace, cap. 4), T3 (VIP, cap. 6), T4 (Indoor, cap. 8) |
+    | **Tables** | 1 (Terrace, cap. 2), 2 (Terrace, cap. 4), 3 (VIP, cap. 6), 4 (Indoor, cap. 8) |
     | **Clients** | Juan Jimenez, Maria Lopez, Carlos Fernandez |
 
     You should see output similar to:
@@ -149,7 +149,7 @@ This guide walks you through every step needed to get the Restaurant API running
     }
     ```
 
-    Copy the `token` value — you will pass it as a Bearer token in every subsequent request. The token is valid for **7 days** by default (controlled by `JwtSettings.ExpiryInDays`).
+    Copy the `token` value — you will pass it as a Bearer token in every subsequent request. The token is valid for **7 days** (hardcoded in `AuthService.GenerateJwtToken` via `DateTime.UtcNow.AddDays(7)`).
 
     <Tip>
       Store the token in a shell variable for convenience during testing:

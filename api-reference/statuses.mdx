@@ -1,34 +1,34 @@
 ---
-title: "Statuses API — Reservation Status Reference"
+title: "Statuses API — Manage Reservation Status Lookup Table"
 sidebarTitle: "Statuses"
-description: "Manage the reservation status lookup table. The four seed statuses — Confirmada, Pendiente, Completada, and Cancelada — drive the reservation lifecycle."
+description: "Manage the reservation status lookup table. Four statuses are seeded on startup and map to Spanish display names used throughout the reservation lifecycle."
 ---
 
-The Statuses resource maintains the lookup table of possible reservation states. Statuses are referenced by reservations via their `statusId` foreign key, and the status `name` is returned inside every `ReservationDto`. Four statuses are seeded automatically on startup and cover the full reservation lifecycle. All endpoints require a Bearer token — there is no public read access for statuses.
+The Statuses resource maintains the lookup table of possible reservation states. Statuses are stored in the database with English names and are referenced by reservations via a `statusId` foreign key. When reservations are returned by the API, the `ReservationService` maps each English DB name to its Spanish display name. All endpoints require a Bearer token — there is no public read access for statuses.
 
 <Note>
-  The four seeded statuses (IDs 1–4) are used throughout the system. Deleting or renaming them may break dashboard filtering and reservation workflows. Only add new statuses or extend the list for custom workflows.
+  The four seeded statuses (IDs 1–4) are used throughout the system. Their English DB names drive internal logic in reservation creation, dashboard filtering, and waiting-list promotion. The Spanish names shown in reservation responses are display-layer mappings only. Modifying or deleting these statuses will break reservation workflows.
 </Note>
 
 **Seeded statuses:**
 
-| ID | Name | Meaning |
-|----|------|---------|
-| `1` | Confirmada | Reservation is confirmed and active |
-| `2` | Pendiente | Reservation is pending confirmation |
-| `3` | Completada | Reservation has been fulfilled |
-| `4` | Cancelada | Reservation was cancelled |
+| ID | DB Name (stored) | Display Name (in reservation responses) | Meaning |
+|----|------------------|-----------------------------------------|---------|
+| `1` | `Active` | `Confirmada` | Reservation is confirmed and active |
+| `2` | `Pending` | `Pendiente` | Reservation is pending confirmation |
+| `3` | `Completed` | `Completada` | Reservation has been fulfilled |
+| `4` | `Cancelled` | `Cancelada` | Reservation was cancelled |
 
 ## GET /api/statuses
 
-Returns all reservation statuses.
+Returns all reservation statuses with their stored DB names.
 
 **Authentication:** Bearer token required.
 
 ### Response fields
 
 <ResponseField name="id" type="integer">Auto-incremented status ID.</ResponseField>
-<ResponseField name="name" type="string">Display name of the status (e.g. `"Confirmada"`, `"Pendiente"`).</ResponseField>
+<ResponseField name="name" type="string">Database name of the status (e.g. `"Active"`, `"Pending"`, `"Completed"`, `"Cancelled"`).</ResponseField>
 
 <CodeGroup>
 ```bash cURL
@@ -38,10 +38,10 @@ curl -X GET http://localhost:5052/api/statuses \
 
 ```json 200 OK
 [
-  { "id": 1, "name": "Confirmada" },
-  { "id": 2, "name": "Pendiente" },
-  { "id": 3, "name": "Completada" },
-  { "id": 4, "name": "Cancelada" }
+  { "id": 1, "name": "Active" },
+  { "id": 2, "name": "Pending" },
+  { "id": 3, "name": "Completed" },
+  { "id": 4, "name": "Cancelled" }
 ]
 ```
 </CodeGroup>
@@ -68,7 +68,7 @@ Retrieves a single status by its numeric ID.
 ### Response fields
 
 <ResponseField name="id" type="integer">Status ID.</ResponseField>
-<ResponseField name="name" type="string">Status display name.</ResponseField>
+<ResponseField name="name" type="string">Status database name.</ResponseField>
 
 <CodeGroup>
 ```bash cURL
@@ -79,7 +79,7 @@ curl -X GET http://localhost:5052/api/statuses/1 \
 ```json 200 OK
 {
   "id": 1,
-  "name": "Confirmada"
+  "name": "Active"
 }
 ```
 
@@ -107,7 +107,7 @@ Creates a new reservation status entry.
 ### Request body
 
 <ParamField body="name" type="string" required>
-  Display name for the new status. Should be unique and meaningful for staff (e.g. `"No Show"`).
+  Name for the new status. Should be unique and meaningful (e.g. `"No Show"`).
 </ParamField>
 
 ### Response fields
@@ -153,7 +153,7 @@ Updates the name of an existing status.
 ### Request body
 
 <ParamField body="name" type="string" required>
-  New display name for the status.
+  New name for the status.
 </ParamField>
 
 ### Response fields
@@ -204,7 +204,7 @@ Permanently removes a status entry. Returns `204 No Content` on success.
 </ParamField>
 
 <Warning>
-  Do not delete the four seeded statuses (IDs 1–4). They are referenced by existing reservations and drive dashboard filtering logic. Only remove custom statuses that have no active reservation references.
+  Do not delete the four seeded statuses (IDs 1–4 with names `Active`, `Pending`, `Completed`, `Cancelled`). They are referenced by existing reservations and drive reservation creation, dashboard filtering, and waiting-list promotion logic. Only remove custom statuses that have no active reservation references.
 </Warning>
 
 <CodeGroup>

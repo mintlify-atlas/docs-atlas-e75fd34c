@@ -1,7 +1,7 @@
 ---
 title: "Restaurant API Authentication and Authorization Guide"
 sidebarTitle: "Authentication"
-description: "Learn how to obtain JWT Bearer tokens, register users, pass credentials on protected requests, and leverage role-based access control in the Restaurant API."
+description: "Obtain JWT Bearer tokens, register new users, pass credentials on every protected request, and enforce role-based access control in the Restaurant API."
 ---
 
 The Restaurant API uses **JWT Bearer authentication** issued by the `/api/auth` endpoints and validated on every subsequent request via the standard `Authorization: Bearer <token>` header. Passwords are hashed at rest with BCrypt.Net-Next — plain-text credentials are never stored or logged. Tokens are stateless HS256-signed JWTs, which means the server holds no session state: verification happens entirely through the cryptographic signature and the claims embedded in the token itself.
@@ -93,7 +93,7 @@ curl -s -X POST http://localhost:5052/api/auth/login \
 </ResponseField>
 
 <ResponseField name="token" type="string">
-  A signed HS256 JWT. Pass this value in the `Authorization: Bearer` header on every protected request. Valid for the number of days configured in `JwtSettings.ExpiryInDays` (default: 7 days).
+  A signed HS256 JWT. Pass this value in the `Authorization: Bearer` header on every protected request. Valid for **7 days** (hardcoded in `AuthService.GenerateJwtToken` via `DateTime.UtcNow.AddDays(7)`).
 </ResponseField>
 
 ```json
@@ -223,17 +223,11 @@ Omitting the header — or sending an expired or tampered token — returns **40
 
 ## Token Expiry
 
-Tokens expire after the number of days set in `JwtSettings.ExpiryInDays` (default **7 days**). The expiry timestamp is embedded in the token's `exp` claim, and the API validates it on every request (`ValidateLifetime = true`).
+Tokens expire after **7 days**. The expiry timestamp is embedded in the token's `exp` claim via `DateTime.UtcNow.AddDays(7)` in `AuthService.GenerateJwtToken`, and the API validates it on every request (`ValidateLifetime = true`).
 
-To change the expiry, update `appsettings.json`:
-
-```json
-{
-  "JwtSettings": {
-    "ExpiryInDays": 30
-  }
-}
-```
+<Note>
+  The `JwtSettings.ExpiryInDays` key exists in `appsettings.json` but is not currently read by `AuthService` — the 7-day lifetime is hardcoded. To make it configurable, update `GenerateJwtToken` to read `_configuration["JwtSettings:ExpiryInDays"]` instead.
+</Note>
 
 When a token expires, clients must re-authenticate via `POST /api/auth/login` to obtain a new one. There is no refresh-token mechanism — simply re-login.
 

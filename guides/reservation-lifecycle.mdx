@@ -115,7 +115,7 @@ The four statuses are seeded into the database at startup. Use their integer IDs
 
 ## Status Transition Flow
 
-```
+```text
                 ┌──────────┐
         create  │          │
     ───────────►│ Pending  │ (2)
@@ -228,7 +228,7 @@ The API returns `ReservationDto` objects on all read and write operations.
 </ResponseField>
 
 <ResponseField name="tableNumber" type="string">
-  Human-readable table label (e.g. `"T3"`).
+  Human-readable table label (e.g. `"3"`).
 </ResponseField>
 
 <ResponseField name="zoneName" type="string">
@@ -279,7 +279,7 @@ curl -X POST "http://localhost:5052/api/reservations" \
 ```
 
 <Tip>
-  If the target table is locked or already reserved, the service automatically adds the client to the waiting list and returns a `400 InvalidOperationException`. Check the `message` field in the error response for the specific reason.
+  If the target table is locked or already reserved, the service automatically adds the client to the waiting list and the controller returns `400 Bad Request` with `{ "message": "..." }`. Check the `message` field for the specific reason.
 </Tip>
 
 ---

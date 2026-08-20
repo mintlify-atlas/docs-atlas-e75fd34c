@@ -1,7 +1,7 @@
 ---
-title: "Restaurant API Reference Overview"
+title: "Restaurant API Reference — Endpoints, Auth, and Errors"
 sidebarTitle: "Overview"
-description: "Complete reference for the Restaurant API — base URL, authentication, error format, roles, and all available resource groups."
+description: "Complete reference for the Restaurant API: base URL, JWT Bearer auth, error envelope, role system, and entry points for all ten resource groups."
 ---
 
 The Restaurant API is a RESTful service for managing every aspect of a restaurant's reservation workflow. Built on ASP.NET Core 10 with Entity Framework Core and SQL Server, it covers everything from table availability and dining-zone layouts to walk-in queues and real-time dashboard metrics. All request and response bodies use `application/json`, and protected endpoints are secured with short-lived JWT Bearer tokens issued at login.
@@ -50,7 +50,7 @@ Every error response follows a consistent envelope so clients can parse failures
 ```json
 {
   "error": {
-    "code": "BadRequest",
+    "code": 400,
     "message": "A human-readable description of what went wrong."
   }
 }

@@ -1,13 +1,13 @@
 ---
-title: "Table Locks API — Block Tables from Reservations"
+title: "Table Locks API — Block Tables from New Reservations"
 sidebarTitle: "Table Locks"
-description: "Create and manage time-based locks that mark tables as Bloqueada and prevent reservations during maintenance windows, private events, or deep-cleaning slots."
+description: "Create and manage time-based locks that mark tables as Bloqueada, preventing reservations during maintenance windows, private events, or cleaning slots."
 ---
 
-Table locks are time-bounded records that prevent a table from accepting reservations during a defined window. When a lock is active — i.e., the current query date and time falls within the lock's `date`, `startTime`, and `endTime` — the table's computed status becomes `Bloqueada` instead of `Libre`. Common use cases include scheduled maintenance, private dining events, and post-service deep cleans. All endpoints require a Bearer token.
+Table locks are time-bounded records that prevent a table from accepting reservations during a defined window. When a lock is active — that is, when the current date and time falls within the lock's `date`, `startTime`, and `endTime` — the table's computed status becomes `Bloqueada` instead of `Libre`. Common use cases include scheduled maintenance, private dining events, and post-service deep cleans. All endpoints require a Bearer token.
 
 <Note>
-  Locks and reservations enforce mutual exclusion. A `POST /api/reservations` request will fail with `400` if an active lock covers the requested table and time window, and vice-versa — a lock cannot be created over a table that already has a confirmed reservation in that window.
+  Locks and reservations enforce mutual exclusion. A `POST /api/reservations` request will fail with `400` if an active lock covers the requested table and time window. Likewise, a lock cannot be created over a table that already has an overlapping active reservation in that window.
 </Note>
 
 ## GET /api/tablelocks
@@ -21,7 +21,6 @@ Returns all table locks in the database.
 <ResponseField name="id" type="integer">Auto-incremented lock ID.</ResponseField>
 <ResponseField name="tableId" type="integer">ID of the locked table.</ResponseField>
 <ResponseField name="date" type="string">The date of the lock in `yyyy-MM-dd` format.</ResponseField>
-<ResponseField name="turnId" type="integer">ID of the turn this lock is associated with.</ResponseField>
 <ResponseField name="startTime" type="string">Start of the lock window in `HH:mm:ss` format.</ResponseField>
 <ResponseField name="endTime" type="string">End of the lock window in `HH:mm:ss` format.</ResponseField>
 <ResponseField name="reason" type="string">Human-readable description of why the table is locked (e.g. `"Maintenance"`, `"Private event"`).</ResponseField>
@@ -38,7 +37,6 @@ curl -X GET http://localhost:5052/api/tablelocks \
     "id": 1,
     "tableId": 4,
     "date": "2025-08-16",
-    "turnId": 1,
     "startTime": "10:00:00",
     "endTime": "14:00:00",
     "reason": "Deep cleaning"
@@ -81,7 +79,6 @@ curl -X GET http://localhost:5052/api/tablelocks/1 \
   "id": 1,
   "tableId": 4,
   "date": "2025-08-16",
-  "turnId": 1,
   "startTime": "10:00:00",
   "endTime": "14:00:00",
   "reason": "Deep cleaning"
@@ -112,19 +109,15 @@ Creates a new table lock, marking the specified table as `Bloqueada` during the 
 ### Request body
 
 <ParamField body="tableId" type="integer" required>
-  ID of the table to lock.
+  ID of the table to lock. Must reference an existing table.
 </ParamField>
 
 <ParamField body="date" type="string" required>
   Date of the lock in `yyyy-MM-dd` format. Example: `"2025-08-16"`.
 </ParamField>
 
-<ParamField body="turnId" type="integer" required>
-  ID of the turn this lock belongs to. Must reference an existing turn.
-</ParamField>
-
 <ParamField body="startTime" type="string" required>
-  Start of the lock window in `HH:mm:ss` or `HH:mm` format. Example: `"10:00:00"`.
+  Start of the lock window in `HH:mm:ss` or `HH:mm` format. Must be earlier than `endTime`. Example: `"10:00:00"`.
 </ParamField>
 
 <ParamField body="endTime" type="string" required>
@@ -132,12 +125,12 @@ Creates a new table lock, marking the specified table as `Bloqueada` during the 
 </ParamField>
 
 <ParamField body="reason" type="string" required>
-  Description of the reason for blocking. This is displayed to staff in management views.
+  Description of the reason for blocking. Displayed to staff in management views.
 </ParamField>
 
 ### Response fields
 
-Returns the created `TableLockDto` with its assigned `id`.
+Returns the created lock object with its assigned `id`.
 
 <CodeGroup>
 ```bash cURL
@@ -147,7 +140,6 @@ curl -X POST http://localhost:5052/api/tablelocks \
   -d '{
     "tableId": 4,
     "date": "2025-08-16",
-    "turnId": 1,
     "startTime": "10:00:00",
     "endTime": "14:00:00",
     "reason": "Deep cleaning"
@@ -159,7 +151,6 @@ curl -X POST http://localhost:5052/api/tablelocks \
   "id": 1,
   "tableId": 4,
   "date": "2025-08-16",
-  "turnId": 1,
   "startTime": "10:00:00",
   "endTime": "14:00:00",
   "reason": "Deep cleaning"
@@ -168,7 +159,7 @@ curl -X POST http://localhost:5052/api/tablelocks \
 
 ```json 400 Bad Request
 {
-  "message": "Table already has a reservation during that time window."
+  "message": "The table is already locked during the requested time slot."
 }
 ```
 </CodeGroup>
@@ -176,7 +167,7 @@ curl -X POST http://localhost:5052/api/tablelocks \
 | Code | Meaning |
 |------|---------|
 | `201` | Lock created. `Location` header points to `/api/tablelocks/{id}`. |
-| `400` | Conflict with existing reservation, invalid IDs, or other validation error. |
+| `400` | Overlapping lock, non-existent table, `startTime >= endTime`, or other validation error. |
 | `401` | Missing or invalid Bearer token. |
 
 ---
@@ -199,7 +190,7 @@ Same fields as `POST /api/tablelocks` — all fields required.
 
 ### Response fields
 
-Returns the updated `TableLockDto`.
+Returns the updated lock object.
 
 <CodeGroup>
 ```bash cURL
@@ -209,7 +200,6 @@ curl -X PUT http://localhost:5052/api/tablelocks/1 \
   -d '{
     "tableId": 4,
     "date": "2025-08-16",
-    "turnId": 1,
     "startTime": "09:00:00",
     "endTime": "15:00:00",
     "reason": "Extended deep cleaning"
@@ -221,7 +211,6 @@ curl -X PUT http://localhost:5052/api/tablelocks/1 \
   "id": 1,
   "tableId": 4,
   "date": "2025-08-16",
-  "turnId": 1,
   "startTime": "09:00:00",
   "endTime": "15:00:00",
   "reason": "Extended deep cleaning"
@@ -270,6 +259,6 @@ curl -X DELETE http://localhost:5052/api/tablelocks/1 \
 
 | Code | Meaning |
 |------|---------|
-| `204` | Lock released. No response body. Table is now bookable during that window. |
+| `204` | Lock released. No response body. The table is now bookable during that window. |
 | `401` | Missing or invalid Bearer token. |
 | `404` | No lock with the given ID. |

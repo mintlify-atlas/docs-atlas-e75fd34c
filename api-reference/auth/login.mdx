@@ -1,7 +1,7 @@
 ---
-title: "Login — Authenticate and Receive JWT Token"
+title: "Login — Authenticate and Receive a JWT Bearer Token"
 sidebarTitle: "Login"
-description: "Authenticate with username and password to receive a signed JWT Bearer token used for all protected Restaurant API endpoints."
+description: "Send a username and password to receive a signed JWT and compact user record. The token is valid for seven days and required on all protected API requests."
 ---
 
 The login endpoint validates a username and password pair against the database, verifies the stored BCrypt hash, and — on success — returns a signed JWT valid for seven days alongside a compact user record. Every subsequent call to a protected endpoint must present this token in the `Authorization` header. Both the username lookup and the password mismatch path return an identical error message to prevent user enumeration.
@@ -88,7 +88,7 @@ curl --request POST \
 
 | Status | Condition | Response Body |
 |---|---|---|
-| `400 Bad Request` | Username does not exist **or** password is incorrect | `{ "error": { "code": "BadRequest", "message": "Invalid username or password." } }` |
+| `401 Unauthorized` | Username does not exist **or** password is incorrect | `{ "error": { "code": 401, "message": "Invalid username or password." } }` |
 
 <Note>
   Both a missing user and a wrong password produce the same `"Invalid username or password."` message. This is intentional — it prevents an attacker from enumerating valid usernames by observing different error responses.

@@ -1,7 +1,7 @@
 ---
-title: "Logout — Stateless Session Acknowledgment"
+title: "Logout — End an Authenticated API Session Statelessly"
 sidebarTitle: "Logout"
-description: "Acknowledge a logout intent for an authenticated user. The JWT is not invalidated server-side; the client must discard the token locally."
+description: "Signal a logout for an authenticated session. The JWT is not server-side invalidated — client must discard the token locally to complete sign-out."
 ---
 
 The logout endpoint exists as a clean, explicit signal that a client intends to end a session. Because the Restaurant API uses stateless JWT authentication — there is no server-side token store, Redis cache, or deny-list — the server cannot revoke a token once it has been issued. Calling this endpoint confirms that the request was made by a currently valid authenticated user, returns a success message, and then relies entirely on the **client** to delete or discard the token. Until the token's `exp` claim is reached (7 days after issuance) or the signing secret is rotated, the token remains cryptographically valid.

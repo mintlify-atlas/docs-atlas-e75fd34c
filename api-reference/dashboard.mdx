@@ -1,13 +1,13 @@
 ---
-title: "Dashboard API — Real-Time Restaurant Metrics"
+title: "Dashboard API — Real-Time Metrics for Restaurant Ops"
 sidebarTitle: "Dashboard"
 description: "Fetch a single consolidated snapshot of today's reservations, table occupancy, waiting list depth, per-zone breakdowns, and the next 10 upcoming bookings."
 ---
 
-The Dashboard endpoint aggregates data from every other resource into a single real-time snapshot of the restaurant's current operational state. One authenticated `GET` request returns today's reservation counts, live table occupancy, waiting list depth, average guest wait time, per-zone breakdowns, and a chronological preview of the next ten upcoming confirmed or pending bookings. This is the primary data source for front-of-house display boards and manager dashboards.
+The Dashboard endpoint aggregates data from every other resource into a single real-time snapshot of the restaurant's current operational state. One authenticated `GET` request returns today's reservation counts, live table occupancy, waiting list depth, average guest wait time, per-zone occupancy breakdowns, and a chronological preview of the next ten upcoming confirmed or pending bookings. This is the primary data source for front-of-house display boards and manager dashboards.
 
 <Note>
-  All metrics are computed against `DateOnly.Today` in the server's local time zone. There are no query parameters — the response always reflects the current day.
+  All metrics are computed against `DateOnly.Today` in the server's local time zone. There are no query parameters — the response always reflects the current calendar day.
 </Note>
 
 ## GET /api/dashboard
@@ -22,10 +22,10 @@ Returns a consolidated real-time metrics snapshot for the restaurant.
   Aggregate numeric metrics for today.
   <Expandable title="metrics fields">
     <ResponseField name="activeReservations" type="integer">
-      Count of reservations with status `Confirmada` for today.
+      Count of today's reservations with display status `Confirmada` (DB: `Active`).
     </ResponseField>
     <ResponseField name="pendingReservations" type="integer">
-      Count of reservations with status `Pendiente` for today.
+      Count of today's reservations with display status `Pendiente` (DB: `Pending`).
     </ResponseField>
     <ResponseField name="availableTables" type="integer">
       Count of tables whose real-time status is `Libre`.
@@ -34,10 +34,10 @@ Returns a consolidated real-time metrics snapshot for the restaurant.
       Count of `Libre` tables with `capacity >= 6`. Useful for routing large parties.
     </ResponseField>
     <ResponseField name="waitingListCount" type="integer">
-      Count of waiting list entries currently in `Waiting` (`EnEspera`) status.
+      Count of waiting list entries currently in `EnEspera` status.
     </ResponseField>
     <ResponseField name="averageWaitMinutes" type="number">
-      Average elapsed wait time in minutes for guests currently in `Waiting` status, computed as `(now − arrivedAt)`. Returns `0` when no guests are waiting.
+      Average elapsed wait time in minutes for guests in `EnEspera` status, computed as `(now − arrivedAt)`. Returns `0` when no guests are actively waiting.
     </ResponseField>
     <ResponseField name="occupancyPercent" type="number">
       Percentage of all tables currently showing `Ocupada` status, rounded to one decimal place.
@@ -56,12 +56,12 @@ Returns a consolidated real-time metrics snapshot for the restaurant.
 </ResponseField>
 
 <ResponseField name="upcomingBlocks" type="array">
-  The next 10 `Confirmada` or `Pendiente` reservations for today, sorted ascending by `reservationTime`. Each element is an `UpcomingBlockDto`.
+  The next 10 `Confirmada` or `Pendiente` reservations for today, sorted ascending by reservation time. Each element is an `UpcomingBlockDto`.
   <Expandable title="UpcomingBlockDto fields">
-    <ResponseField name="time" type="string">Reservation start time in `HH:mm` format.</ResponseField>
+    <ResponseField name="time" type="string">Reservation start time string (e.g. `"18:00"`).</ResponseField>
     <ResponseField name="clientName" type="string">Full name of the client.</ResponseField>
-    <ResponseField name="tableNumber" type="string">Human-readable table label (e.g. `"T2"`).</ResponseField>
-    <ResponseField name="status" type="string">Status of the reservation: `Confirmada` or `Pendiente`.</ResponseField>
+    <ResponseField name="tableNumber" type="string">Table number label (e.g. `"1"`, `"2"`).</ResponseField>
+    <ResponseField name="status" type="string">Display status of the reservation: `"Confirmada"` or `"Pendiente"`.</ResponseField>
   </Expandable>
 </ResponseField>
 
@@ -112,25 +112,19 @@ curl -X GET http://localhost:5052/api/dashboard \
     {
       "time": "18:00",
       "clientName": "Juan Jimenez",
-      "tableNumber": "T1",
+      "tableNumber": "1",
       "status": "Confirmada"
     },
     {
       "time": "19:00",
       "clientName": "Maria Lopez",
-      "tableNumber": "T3",
+      "tableNumber": "3",
       "status": "Pendiente"
     },
     {
       "time": "19:30",
       "clientName": "Carlos Fernandez",
-      "tableNumber": "T2",
-      "status": "Confirmada"
-    },
-    {
-      "time": "20:00",
-      "clientName": "Ana Torres",
-      "tableNumber": "T4",
+      "tableNumber": "2",
       "status": "Confirmada"
     }
   ]

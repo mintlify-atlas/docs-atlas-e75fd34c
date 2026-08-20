@@ -1,20 +1,20 @@
 ---
-title: "Turns API — Service Window Configuration"
+title: "Turns API — Service Window Configuration for Dining"
 sidebarTitle: "Turns"
-description: "Manage restaurant service turns that define the valid time windows for reservations. Read endpoints are public; create, update, and delete require Admin."
+description: "Manage named service windows that define valid time ranges for reservations. GET endpoints are public; create, update, and delete require the Admin role."
 ---
 
-Turns define the named time windows during which the restaurant accepts reservations. Each reservation is automatically matched to the turn whose `startTime`–`endTime` window contains the reservation's `reservationTime`. The system ships with one seed turn — **General Turn** (08:00–23:00, active) — which covers the full restaurant day. Read endpoints are public; creating, modifying, or deleting turns requires the `Admin` role.
+Turns define the named time windows during which the restaurant accepts reservations. Every reservation must fall within an active turn's `startTime`–`endTime` window, or it will be rejected. The system seeds one default turn — **General Turn** (08:00–23:00, active) — which covers the full restaurant day. Read endpoints are public and require no authentication; creating, modifying, or deleting turns requires the `Admin` role.
 
 <Note>
-  A reservation will fail to be created if its `reservationTime` does not fall within any active turn's window. Always ensure at least one active turn covers your operating hours.
+  A reservation will be rejected if its time does not fall within any active turn's window. Always ensure at least one active turn covers your operating hours before accepting bookings.
 </Note>
 
 ## GET /api/turns
 
 Returns all turns in the database.
 
-**Authentication:** None.
+**Authentication:** None required.
 
 ### Response fields
 
@@ -50,7 +50,7 @@ curl -X GET http://localhost:5052/api/turns
 
 Retrieves a single turn by its numeric ID.
 
-**Authentication:** None.
+**Authentication:** None required.
 
 ### Path parameters
 
@@ -115,7 +115,7 @@ Creates a new service turn.
 
 ### Response fields
 
-Returns the created `TurnDto` with its assigned `id`.
+Returns the created turn object with its assigned `id`.
 
 <CodeGroup>
 ```bash cURL
@@ -167,7 +167,7 @@ Replaces all fields on an existing turn.
 
 ### Response fields
 
-Returns the updated `TurnDto`.
+Returns the updated turn object.
 
 <CodeGroup>
 ```bash cURL

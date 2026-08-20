@@ -1,7 +1,7 @@
 ---
-title: "Register — Create a New Restaurant API User"
+title: "Register — Create a New User in the Restaurant API"
 sidebarTitle: "Register"
-description: "Create a new user account with a username, password, full name, email, and role. Returns the saved user record on success."
+description: "Create a new user account with username, password, full name, email, and role. Returns the saved user record on success; no JWT is issued automatically."
 ---
 
 The registration endpoint creates a new user account in the database after verifying that neither the requested username nor the email address is already taken. Passwords are never stored in plain text — the service hashes them with BCrypt before writing to the database. On success, the response returns the new user's record; no token is issued automatically, so the caller must follow up with a `POST /api/auth/login` request to obtain a JWT.

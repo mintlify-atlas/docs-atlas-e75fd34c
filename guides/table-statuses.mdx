@@ -55,7 +55,7 @@ Status is never stored as a database column. The `TableService` evaluates a dete
 | `GET /api/tables` | Full list of all tables with their real-time status — ideal for a floor-management dashboard |
 | `GET /api/tables/layout` | Zone-grouped floor plan (zones + tables with status) — ideal for a visual seating map |
 | `GET /api/tables/{id}` | Single table with real-time status — use when you already know the table ID |
-| `GET /api/tables/number/{tableNumber}` | Single table lookup by human-readable number (e.g. `T3`) |
+| `GET /api/tables/number/{tableNumber}` | Single table lookup by human-readable number (e.g. `3`) |
 
 <Tip>
   Neither `GET /api/tables` nor `GET /api/tables/layout` require authentication — they are public read endpoints. Use them freely in front-end applications without a JWT token.
@@ -69,7 +69,7 @@ Use the availability endpoints to determine whether a specific time slot can be 
 
 ### List all available tables
 
-```
+```http
 GET /api/tables/available?date=2025-08-15&startTime=19:00&endTime=20:00
 ```
 
@@ -77,11 +77,11 @@ Returns every table that has **no** reservation and **no** lock overlapping the 
 
 ### Check a specific table
 
-```
+```http
 GET /api/tables/{id}/availability?date=2025-08-15&startTime=19:00&endTime=20:00
 ```
 
-Returns a boolean (`true` / `false`) indicating whether the given table is free during the requested window.
+Returns an object indicating whether the given table is free during the requested window.
 
 ### Query parameter format
 
@@ -131,7 +131,10 @@ curl "http://localhost:5052/api/tables/3/availability?date=2025-08-15&startTime=
 ### Example response — `GET /api/tables/{id}/availability`
 
 ```json
-true
+{
+  "tableId": 3,
+  "isAvailable": true
+}
 ```
 
 <Warning>

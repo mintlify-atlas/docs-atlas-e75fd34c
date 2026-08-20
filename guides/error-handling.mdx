@@ -4,7 +4,7 @@ sidebarTitle: "Error Handling"
 description: "Understand the Restaurant API's consistent JSON error format, global exception middleware, all HTTP status codes, and tips for diagnosing common failures."
 ---
 
-The Restaurant API returns a single, predictable JSON error shape for every failure — regardless of which endpoint triggered it. A global exception middleware (`GlobalExceptionMiddleware`) intercepts all unhandled exceptions before the response leaves the server, maps them to the appropriate HTTP status code, and serialises the error into a consistent envelope. This means your client code only needs to handle one error format, and the `message` field always contains a human-readable explanation of exactly what went wrong.
+The Restaurant API uses a global exception middleware (`GlobalExceptionMiddleware`) that intercepts unhandled exceptions and serialises them into a consistent JSON envelope. For most errors — authentication failures, missing resources, and business rule violations — you will see a structured `{ "error": { "code", "message" } }` body. Some controllers also catch exceptions locally and return a simpler `{ "message": "..." }` shape directly; the 400 and 404 sections below note where each shape applies. In all cases the `message` value contains a human-readable explanation of what went wrong.
 
 ## Error Response Shape
 
@@ -34,7 +34,7 @@ Every error — whether it is a business rule violation, an authentication failu
 
 `GlobalExceptionMiddleware` wraps the entire request pipeline. When any layer of the application throws an unhandled exception, the middleware catches it, logs it at the appropriate severity level, and writes a structured JSON response before the default ASP.NET error page can interfere.
 
-```
+```text
 Request ──► Controllers ──► Services ──► Data
               │                │            │
               └────────────────┴────────────┘
@@ -67,9 +67,13 @@ The middleware is registered globally in the application pipeline so it covers e
 
 <Accordion title="400 Bad Request — Business Rule Violation">
 
-**Triggered by:** `InvalidOperationException` (and `ArgumentException` in services)
+**Triggered by:** `InvalidOperationException` (via global middleware) or `ArgumentException` (caught and mapped to `400` by individual controller handlers)
 
 A `400` response means the request was syntactically valid but violated a business rule. This is the most common error you will encounter. Read the `message` field carefully — each rule produces a distinct message.
+
+<Note>
+  The global middleware maps `InvalidOperationException` → `400`. `ArgumentException` is **not** handled by the middleware — individual controllers catch it explicitly and return `BadRequest` with `{ "message": "..." }` instead of the standard `error` envelope. See the 404 section for more on mixed response shapes.
+</Note>
 
 **Common causes:**
 
@@ -211,7 +215,7 @@ A `500` response indicates something unexpected went wrong inside the server —
     `401` errors almost always mean a missing or expired token. Re-authenticate via `POST /api/auth/login` to get a fresh JWT.
   </Card>
   <Card title="Validate IDs before submitting" icon="database">
-    `400` errors from `ArgumentException` usually mean a `clientId`, `tableId`, or `statusId` that does not exist. Fetch lists first to confirm valid IDs.
+    `400` errors caused by invalid references (unknown `clientId`, `tableId`, or `statusId`) come from controller-level catches, not the global middleware. Fetch entity lists first to confirm valid IDs.
   </Card>
   <Card title="Inspect server logs for 500s" icon="terminal">
     `500` errors hide internal details in the response. The full exception with stack trace is always written to the application log — check there first.
@@ -224,7 +228,7 @@ A `500` response indicates something unexpected went wrong inside the server —
 
 All API responses, including errors, use:
 
-```
+```http
 Content-Type: application/json
 ```
 

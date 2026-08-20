@@ -1,21 +1,21 @@
 ---
-title: "Waiting List API — Walk-in Guest Queue Management"
+title: "Waiting List API — Walk-in Guest Queue and Promotion"
 sidebarTitle: "Waiting List"
-description: "Add walk-in guests to the waiting queue, update their status, and promote an entry directly into a confirmed reservation when a table becomes available."
+description: "Queue walk-in guests without reservations, update their waiting status, and promote entries into confirmed reservations when tables open up."
 ---
 
-The Waiting List resource manages walk-in guests who arrive without a prior reservation and are queued until a suitable table opens up. Each entry captures the guest party's arrival time, preferred zone, and party size. When a table becomes free, staff use the **promote** endpoint to convert the waiting entry directly into a reservation — automatically linking the client, table, date, and time without re-entering data. All endpoints require a Bearer token.
+The Waiting List resource manages walk-in guests who arrive without a prior reservation and are queued until a suitable table opens up. Each entry captures the guest party's date, preferred time window, preferred zone, and party size. When a table becomes free, staff use the **promote** endpoint to convert the waiting entry directly into a confirmed reservation — automatically linking the client, table, date, and time without re-entering data. All endpoints require a Bearer token.
 
-**Status values:**
+**Status values used in the API:**
 
-| Status value | Meaning |
-|---|---|
-| `Waiting` (`EnEspera`) | Guest is actively waiting for a table |
-| `Assigned` (`Asignado`) | Guest has been assigned a table |
-| `Cancelled` (`Cancelado`) | Guest left or voluntarily cancelled |
+| API value | Meaning |
+|-----------|---------|
+| `EnEspera` | Guest is actively waiting for a table |
+| `Asignado` | Guest has been assigned a table |
+| `Cancelado` | Guest left or voluntarily cancelled |
 
 <Note>
-  The `arrivedAt` field is a free-form ISO-8601 timestamp string set when the guest is added. The dashboard uses it to compute `averageWaitMinutes` for all guests currently in `Waiting` status.
+  The `arrivedAt` field is computed server-side as `date + startTime` and is not accepted as input. The dashboard uses it to calculate `averageWaitMinutes` for all guests currently in `EnEspera` status.
 </Note>
 
 ## GET /api/waitinglist
@@ -33,8 +33,8 @@ Returns all waiting list entries regardless of status.
 <ResponseField name="partySize" type="integer">Number of guests in the party.</ResponseField>
 <ResponseField name="clientId" type="integer">Foreign key referencing the client record.</ResponseField>
 <ResponseField name="clientName" type="string">Full name of the client, resolved at query time.</ResponseField>
-<ResponseField name="status" type="string">Current status: `Waiting`, `Assigned`, or `Cancelled`.</ResponseField>
-<ResponseField name="arrivedAt" type="string">ISO-8601 timestamp recording when the guest arrived.</ResponseField>
+<ResponseField name="status" type="string">Current status: `"EnEspera"`, `"Asignado"`, or `"Cancelado"`.</ResponseField>
+<ResponseField name="arrivedAt" type="string">ISO-8601 timestamp computed from `date` + `startTime` (e.g. `"2025-08-15T19:00:00"`).</ResponseField>
 <ResponseField name="preferredZone" type="string">Optional preferred seating zone (nullable). Example: `"Terrace"`.</ResponseField>
 
 <CodeGroup>
@@ -53,8 +53,8 @@ curl -X GET http://localhost:5052/api/waitinglist \
     "partySize": 3,
     "clientId": 2,
     "clientName": "Maria Lopez",
-    "status": "Waiting",
-    "arrivedAt": "2025-08-15T19:05:00Z",
+    "status": "EnEspera",
+    "arrivedAt": "2025-08-15T19:00:00",
     "preferredZone": "Terrace"
   }
 ]
@@ -99,8 +99,8 @@ curl -X GET http://localhost:5052/api/waitinglist/1 \
   "partySize": 3,
   "clientId": 2,
   "clientName": "Maria Lopez",
-  "status": "Waiting",
-  "arrivedAt": "2025-08-15T19:05:00Z",
+  "status": "EnEspera",
+  "arrivedAt": "2025-08-15T19:00:00",
   "preferredZone": "Terrace"
 }
 ```
@@ -122,14 +122,14 @@ curl -X GET http://localhost:5052/api/waitinglist/1 \
 
 ## POST /api/waitinglist
 
-Adds a new guest party to the waiting list.
+Adds a new guest party to the waiting list. The entry is always created with status `EnEspera` regardless of any `status` value in the request body.
 
 **Authentication:** Bearer token required.
 
 ### Request body
 
 <ParamField body="clientId" type="integer" required>
-  ID of the client being added to the waiting list.
+  ID of the client being added to the waiting list. Must reference an existing client.
 </ParamField>
 
 <ParamField body="date" type="string" required>
@@ -148,21 +148,13 @@ Adds a new guest party to the waiting list.
   Number of guests in the party.
 </ParamField>
 
-<ParamField body="status" type="string">
-  Initial status. Defaults to `"Waiting"` if omitted.
-</ParamField>
-
-<ParamField body="arrivedAt" type="string" required>
-  ISO-8601 timestamp of when the guest arrived. Example: `"2025-08-15T19:05:00Z"`.
-</ParamField>
-
 <ParamField body="preferredZone" type="string">
   Optional preferred seating zone name. Set to `null` if no preference.
 </ParamField>
 
 ### Response fields
 
-Returns the created `WaitingListDto` with its assigned `id`.
+Returns the created entry with its assigned `id` and server-computed `arrivedAt`.
 
 <CodeGroup>
 ```bash cURL
@@ -175,8 +167,6 @@ curl -X POST http://localhost:5052/api/waitinglist \
     "startTime": "19:00:00",
     "endTime": "21:00:00",
     "partySize": 3,
-    "status": "Waiting",
-    "arrivedAt": "2025-08-15T19:05:00Z",
     "preferredZone": "Terrace"
   }'
 ```
@@ -190,15 +180,15 @@ curl -X POST http://localhost:5052/api/waitinglist \
   "partySize": 3,
   "clientId": 2,
   "clientName": "Maria Lopez",
-  "status": "Waiting",
-  "arrivedAt": "2025-08-15T19:05:00Z",
+  "status": "EnEspera",
+  "arrivedAt": "2025-08-15T19:00:00",
   "preferredZone": "Terrace"
 }
 ```
 
 ```json 400 Bad Request
 {
-  "message": "Client with ID 99 not found."
+  "message": "The specified client does not exist."
 }
 ```
 </CodeGroup>
@@ -229,7 +219,7 @@ Same fields as `POST /api/waitinglist`.
 
 ### Response fields
 
-Returns the updated `WaitingListDto`.
+Returns the updated entry object.
 
 <CodeGroup>
 ```bash cURL
@@ -242,8 +232,6 @@ curl -X PUT http://localhost:5052/api/waitinglist/1 \
     "startTime": "19:00:00",
     "endTime": "21:00:00",
     "partySize": 4,
-    "status": "Waiting",
-    "arrivedAt": "2025-08-15T19:05:00Z",
     "preferredZone": "VIP"
   }'
 ```
@@ -257,8 +245,8 @@ curl -X PUT http://localhost:5052/api/waitinglist/1 \
   "partySize": 4,
   "clientId": 2,
   "clientName": "Maria Lopez",
-  "status": "Waiting",
-  "arrivedAt": "2025-08-15T19:05:00Z",
+  "status": "EnEspera",
+  "arrivedAt": "2025-08-15T19:00:00",
   "preferredZone": "VIP"
 }
 ```
@@ -287,19 +275,19 @@ Updates only the `status` field of a waiting list entry. Use this for quick stat
 ### Request body
 
 <ParamField body="status" type="string" required>
-  New status value. Must be one of: `"Waiting"`, `"Assigned"`, or `"Cancelled"`.
+  New status value. Must be one of: `"EnEspera"`, `"Asignado"`, or `"Cancelado"`.
 </ParamField>
 
 ### Response fields
 
-Returns the full updated `WaitingListDto` with the new status applied.
+Returns the full updated entry with the new status applied.
 
 <CodeGroup>
 ```bash cURL
 curl -X PATCH http://localhost:5052/api/waitinglist/1/status \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{ "status": "Cancelled" }'
+  -d '{ "status": "Cancelado" }'
 ```
 
 ```json 200 OK
@@ -311,15 +299,15 @@ curl -X PATCH http://localhost:5052/api/waitinglist/1/status \
   "partySize": 4,
   "clientId": 2,
   "clientName": "Maria Lopez",
-  "status": "Cancelled",
-  "arrivedAt": "2025-08-15T19:05:00Z",
+  "status": "Cancelado",
+  "arrivedAt": "2025-08-15T19:00:00",
   "preferredZone": "VIP"
 }
 ```
 
 ```json 400 Bad Request
 {
-  "message": "Invalid status value. Must be Waiting, Assigned, or Cancelled."
+  "message": "Invalid status: NoValido. Valid values: EnEspera, Asignado, Cancelado."
 }
 ```
 </CodeGroup>
@@ -335,7 +323,7 @@ curl -X PATCH http://localhost:5052/api/waitinglist/1/status \
 
 ## POST /api/waitinglist/{id}/promote/{tableId}
 
-Promotes a waiting list entry into a full reservation by linking it to the specified table. The service creates a new `Reservation` using the entry's `clientId`, `date`, `startTime`, and `partySize`, then marks the waiting list entry as `Assigned`.
+Promotes a waiting list entry into a full reservation by linking it to the specified table. The service validates zone availability, turn coverage, and absence of conflicting locks or reservations before creating the new `Reservation`. The waiting list entry is then removed.
 
 **Authentication:** Bearer token required.
 
@@ -351,7 +339,7 @@ Promotes a waiting list entry into a full reservation by linking it to the speci
 
 ### Response fields
 
-<ResponseField name="message" type="string">Confirmation message on success: `"Client promoted to reservation successfully."`</ResponseField>
+<ResponseField name="message" type="string">Confirmation message on success.</ResponseField>
 
 <CodeGroup>
 ```bash cURL
@@ -374,8 +362,8 @@ curl -X POST http://localhost:5052/api/waitinglist/1/promote/2 \
 
 | Code | Meaning |
 |------|---------|
-| `200` | Entry promoted. A new reservation has been created and the entry's status is now `Assigned`. |
-| `400` | Promotion failed — table unavailable, entry already assigned, or other logic error. |
+| `200` | Entry promoted. A new reservation has been created and the waiting list entry has been removed. |
+| `400` | Promotion failed — table unavailable, active lock conflict, zone inactive, or no valid turn. |
 | `401` | Missing or invalid Bearer token. |
 
 ---

@@ -1,7 +1,7 @@
 ---
-title: "Reservations API — Booking & Status Lifecycle"
+title: "Reservations API — Restaurant Booking and Lifecycle"
 sidebarTitle: "Reservations"
-description: "Create and manage table reservations, query by client or date, and transition reservations through Confirmada, Pendiente, Completada, and Cancelada statuses."
+description: "Create and manage table reservations, filter by client or date, and move reservations through Confirmada, Pendiente, Completada, and Cancelada statuses."
 ---
 
 The Reservations resource is the core of the restaurant management system. A reservation links a client to a specific table for a given date and time, and carries a status that drives the table's real-time state. All endpoints require a valid JWT Bearer token. The system automatically determines which turn (`turnId`) applies to a reservation based on the `reservationTime` — you do not supply it manually.

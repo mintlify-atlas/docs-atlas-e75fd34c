@@ -1,7 +1,7 @@
 ---
 title: "Restaurant API Data Model and Entity Reference Guide"
 sidebarTitle: "Data Model"
-description: "Explore all eight Restaurant API entities — clients, tables, zones, turns, statuses, reservations, table locks, and waiting list entries — with ER diagram."
+description: "Explore the eight Restaurant API entities — clients, tables, zones, turns, statuses, reservations, table locks, and waiting list entries — plus ER diagram."
 ---
 
 The Restaurant API is built around eight closely linked entities that together represent every aspect of table management and guest flow. A **Client** owns reservations and waiting-list entries. **Zones** group **Tables** spatially. A **Turn** defines the operating window during which reservations are valid. A **Status** tracks where a reservation sits in its lifecycle. **TableLocks** allow staff to block a table for maintenance or events. **WaitingListEntry** captures guests who need a table but could not be immediately seated. Finally, **User** represents staff accounts that authenticate with JWT. Understanding how these eight entities fit together is the foundation for working with every API endpoint.
@@ -156,13 +156,13 @@ An individual dining table that can be reserved. Belongs to exactly one `Zone`. 
 | Field | Type | Constraints | Description |
 |-------|------|-------------|-------------|
 | `Id` | `int` | PK, auto-increment | Unique table identifier |
-| `TableNumber` | `string` | Required | Human-readable label (e.g. `"T1"`) |
+| `TableNumber` | `string` | Required | Human-readable label (e.g. `"1"`, `"2"`) |
 | `Capacity` | `int` | Required | Maximum number of guests |
 | `ZoneId` | `int` | FK → Zone | The zone this table belongs to |
 
 **Navigation properties:** `Zone`, `Reservations` (collection), `TableLocks` (collection)
 
-**Seed data:** T1 (Terrace, cap 2), T2 (Terrace, cap 4), T3 (VIP, cap 6), T4 (Indoor, cap 8)
+**Seed data:** "1" (Terrace, cap 2), "2" (Terrace, cap 4), "3" (VIP, cap 6), "4" (Indoor, cap 8)
 
 </Accordion>
 
@@ -296,7 +296,7 @@ The following records are created automatically on first startup:
     Terrace · VIP · Indoor · Outdoor — all active
   </Card>
   <Card title="Tables" icon="utensils">
-    T1 Terrace/2 · T2 Terrace/4 · T3 VIP/6 · T4 Indoor/8
+    #1 Terrace/2 · #2 Terrace/4 · #3 VIP/6 · #4 Indoor/8
   </Card>
   <Card title="Turn & Admin" icon="clock">
     General Turn 08:00–23:00 · admin / Admin123! (Admin role)

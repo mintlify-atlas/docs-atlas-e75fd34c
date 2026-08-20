@@ -127,7 +127,7 @@ The waiting list is the Restaurant API's solution for guests who arrive without 
       -H "Authorization: Bearer <token>"
     ```
 
-    On success the endpoint returns `true` and the waiting list entry is **removed** from the database. The new reservation is created with `StatusId = 1` (Confirmada / Active).
+    On success the endpoint returns `200 OK` with `{ "message": "Client promoted to reservation successfully." }` and the waiting list entry is **removed** from the database. The new reservation is created with `StatusId = 1` (Confirmada / Active).
 
     <Note>
       The promote endpoint requires both the waiting list entry ID **and** a target table ID. The table must pass all the same validation checks as a regular reservation: the zone must be active, the time window must fall within an open turn, and no conflicting reservation or lock may exist.
