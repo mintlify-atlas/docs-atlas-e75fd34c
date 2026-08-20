@@ -1,0 +1,305 @@
+---
+title: "Clients API — Restaurant Reservation Management"
+sidebarTitle: "Clients"
+description: "Create, retrieve, update, and delete restaurant clients. Each client has a unique ID card number and is linked to reservations and waiting list entries."
+---
+
+The Clients resource is the foundation of the reservation system. Every reservation and waiting-list entry is tied to a client record that stores their contact details and unique ID card. All five endpoints require a valid JWT Bearer token — authenticate first via `POST /api/auth/login` to obtain one.
+
+<Note>
+  The `idCard` field must be unique across all clients. Attempting to create or update a client with a duplicate ID card number returns `400 Bad Request`.
+</Note>
+
+## GET /api/clients
+
+Returns a flat array of every client in the database, ordered by insertion.
+
+**Authentication:** Bearer token required.
+
+### Response fields
+
+<ResponseField name="id" type="integer">
+  Auto-incremented primary key for the client.
+</ResponseField>
+
+<ResponseField name="firstName" type="string">
+  Client's first name.
+</ResponseField>
+
+<ResponseField name="lastName" type="string">
+  Client's last name.
+</ResponseField>
+
+<ResponseField name="phoneNumber" type="string">
+  Contact phone number. No format is enforced server-side.
+</ResponseField>
+
+<ResponseField name="idCard" type="string">
+  National ID or passport number. Must be unique across all clients.
+</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/clients \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "firstName": "Juan",
+    "lastName": "Jimenez",
+    "phoneNumber": "555-0101",
+    "idCard": "ID-001"
+  },
+  {
+    "id": 2,
+    "firstName": "Maria",
+    "lastName": "Lopez",
+    "phoneNumber": "555-0102",
+    "idCard": "ID-002"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of clients (may be empty). |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## GET /api/clients/{id}
+
+Retrieves a single client by their numeric ID.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The client's unique numeric ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented primary key.</ResponseField>
+<ResponseField name="firstName" type="string">Client's first name.</ResponseField>
+<ResponseField name="lastName" type="string">Client's last name.</ResponseField>
+<ResponseField name="phoneNumber" type="string">Contact phone number.</ResponseField>
+<ResponseField name="idCard" type="string">Unique national ID or passport number.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/clients/1 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+{
+  "id": 1,
+  "firstName": "Juan",
+  "lastName": "Jimenez",
+  "phoneNumber": "555-0101",
+  "idCard": "ID-001"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Client with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Client object. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No client exists with the given ID. |
+
+---
+
+## POST /api/clients
+
+Creates a new client record and returns the created object with its assigned `id`.
+
+**Authentication:** Bearer token required.
+
+### Request body
+
+<ParamField body="firstName" type="string" required>
+  Client's first name.
+</ParamField>
+
+<ParamField body="lastName" type="string" required>
+  Client's last name.
+</ParamField>
+
+<ParamField body="phoneNumber" type="string" required>
+  Contact phone number.
+</ParamField>
+
+<ParamField body="idCard" type="string" required>
+  Unique national ID or passport number. Returns `400` if already in use.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-assigned primary key for the new client.</ResponseField>
+<ResponseField name="firstName" type="string">Stored first name.</ResponseField>
+<ResponseField name="lastName" type="string">Stored last name.</ResponseField>
+<ResponseField name="phoneNumber" type="string">Stored phone number.</ResponseField>
+<ResponseField name="idCard" type="string">Stored unique ID card number.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/clients \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "firstName": "Carlos",
+    "lastName": "Fernandez",
+    "phoneNumber": "555-0103",
+    "idCard": "ID-003"
+  }'
+```
+
+```json 201 Created
+{
+  "id": 3,
+  "firstName": "Carlos",
+  "lastName": "Fernandez",
+  "phoneNumber": "555-0103",
+  "idCard": "ID-003"
+}
+```
+
+```json 400 Bad Request
+{
+  "message": "A client with that ID card already exists."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Client created. `Location` header points to `/api/clients/{id}`. |
+| `400` | Duplicate `idCard` or other validation failure. |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## PUT /api/clients/{id}
+
+Replaces all fields of an existing client. You must supply every field in the body — omitted fields are treated as empty strings.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The ID of the client to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="firstName" type="string" required>
+  Updated first name.
+</ParamField>
+
+<ParamField body="lastName" type="string" required>
+  Updated last name.
+</ParamField>
+
+<ParamField body="phoneNumber" type="string" required>
+  Updated phone number.
+</ParamField>
+
+<ParamField body="idCard" type="string" required>
+  Updated ID card number. Must remain unique; returns `400` on collision with another client.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Client ID (unchanged).</ResponseField>
+<ResponseField name="firstName" type="string">Updated first name.</ResponseField>
+<ResponseField name="lastName" type="string">Updated last name.</ResponseField>
+<ResponseField name="phoneNumber" type="string">Updated phone number.</ResponseField>
+<ResponseField name="idCard" type="string">Updated ID card number.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/clients/3 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "firstName": "Carlos",
+    "lastName": "Fernandez Ruiz",
+    "phoneNumber": "555-9999",
+    "idCard": "ID-003"
+  }'
+```
+
+```json 200 OK
+{
+  "id": 3,
+  "firstName": "Carlos",
+  "lastName": "Fernandez Ruiz",
+  "phoneNumber": "555-9999",
+  "idCard": "ID-003"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Client with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated client object. |
+| `400` | `idCard` collision or other validation failure. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No client exists with the given ID. |
+
+---
+
+## DELETE /api/clients/{id}
+
+Permanently removes a client. Returns `204 No Content` on success with an empty body.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The ID of the client to delete.
+</ParamField>
+
+<Warning>
+  Deleting a client that has active reservations or waiting-list entries may cascade or be blocked depending on your database constraints. Verify the client has no upcoming reservations before deleting.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/clients/3 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Client with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Client deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No client exists with the given ID. |

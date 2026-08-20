@@ -1,0 +1,227 @@
+---
+title: "Statuses API — Reservation Status Reference"
+sidebarTitle: "Statuses"
+description: "Manage the reservation status lookup table. The four seed statuses — Confirmada, Pendiente, Completada, and Cancelada — drive the reservation lifecycle."
+---
+
+The Statuses resource maintains the lookup table of possible reservation states. Statuses are referenced by reservations via their `statusId` foreign key, and the status `name` is returned inside every `ReservationDto`. Four statuses are seeded automatically on startup and cover the full reservation lifecycle. All endpoints require a Bearer token — there is no public read access for statuses.
+
+<Note>
+  The four seeded statuses (IDs 1–4) are used throughout the system. Deleting or renaming them may break dashboard filtering and reservation workflows. Only add new statuses or extend the list for custom workflows.
+</Note>
+
+**Seeded statuses:**
+
+| ID | Name | Meaning |
+|----|------|---------|
+| `1` | Confirmada | Reservation is confirmed and active |
+| `2` | Pendiente | Reservation is pending confirmation |
+| `3` | Completada | Reservation has been fulfilled |
+| `4` | Cancelada | Reservation was cancelled |
+
+## GET /api/statuses
+
+Returns all reservation statuses.
+
+**Authentication:** Bearer token required.
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented status ID.</ResponseField>
+<ResponseField name="name" type="string">Display name of the status (e.g. `"Confirmada"`, `"Pendiente"`).</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/statuses \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+[
+  { "id": 1, "name": "Confirmada" },
+  { "id": 2, "name": "Pendiente" },
+  { "id": 3, "name": "Completada" },
+  { "id": 4, "name": "Cancelada" }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of status objects. |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## GET /api/statuses/{id}
+
+Retrieves a single status by its numeric ID.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The status's unique numeric ID (1–4 for seeded values).
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Status ID.</ResponseField>
+<ResponseField name="name" type="string">Status display name.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/statuses/1 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+{
+  "id": 1,
+  "name": "Confirmada"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Status with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Status object. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No status with the given ID. |
+
+---
+
+## POST /api/statuses
+
+Creates a new reservation status entry.
+
+**Authentication:** Bearer token required.
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  Display name for the new status. Should be unique and meaningful for staff (e.g. `"No Show"`).
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-assigned ID for the new status.</ResponseField>
+<ResponseField name="name" type="string">The name provided in the request.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/statuses \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "No Show" }'
+```
+
+```json 201 Created
+{
+  "id": 5,
+  "name": "No Show"
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Status created. `Location` header points to `/api/statuses/{id}`. |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## PUT /api/statuses/{id}
+
+Updates the name of an existing status.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the status to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  New display name for the status.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Status ID (unchanged).</ResponseField>
+<ResponseField name="name" type="string">Updated status name.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/statuses/5 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Did Not Arrive" }'
+```
+
+```json 200 OK
+{
+  "id": 5,
+  "name": "Did Not Arrive"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Status with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated status object. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No status with the given ID. |
+
+---
+
+## DELETE /api/statuses/{id}
+
+Permanently removes a status entry. Returns `204 No Content` on success.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the status to delete.
+</ParamField>
+
+<Warning>
+  Do not delete the four seeded statuses (IDs 1–4). They are referenced by existing reservations and drive dashboard filtering logic. Only remove custom statuses that have no active reservation references.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/statuses/5 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Status with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Status deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No status with the given ID. |

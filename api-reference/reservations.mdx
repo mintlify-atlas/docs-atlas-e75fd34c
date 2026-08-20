@@ -1,0 +1,465 @@
+---
+title: "Reservations API — Booking & Status Lifecycle"
+sidebarTitle: "Reservations"
+description: "Create and manage table reservations, query by client or date, and transition reservations through Confirmada, Pendiente, Completada, and Cancelada statuses."
+---
+
+The Reservations resource is the core of the restaurant management system. A reservation links a client to a specific table for a given date and time, and carries a status that drives the table's real-time state. All endpoints require a valid JWT Bearer token. The system automatically determines which turn (`turnId`) applies to a reservation based on the `reservationTime` — you do not supply it manually.
+
+<Note>
+  A reservation will be rejected (`400`) if the requested table already has a confirmed or pending reservation that overlaps the same date and time window, or if an active table lock covers that period.
+</Note>
+
+## GET /api/reservations
+
+Returns all reservations across all dates and clients.
+
+**Authentication:** Bearer token required.
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented reservation ID.</ResponseField>
+<ResponseField name="date" type="string">Reservation date in `yyyy-MM-dd` format.</ResponseField>
+<ResponseField name="reservationTime" type="string">Start time in `HH:mm` format.</ResponseField>
+<ResponseField name="guestCount" type="integer">Number of guests for this reservation.</ResponseField>
+<ResponseField name="status" type="string">Display status: `Confirmada`, `Pendiente`, `Completada`, or `Cancelada`.</ResponseField>
+<ResponseField name="createdAt" type="string">ISO-8601 timestamp of when the reservation was created.</ResponseField>
+<ResponseField name="clientId" type="integer">Foreign key referencing the client.</ResponseField>
+<ResponseField name="clientName" type="string">Full name of the client (first + last), resolved at query time.</ResponseField>
+<ResponseField name="tableId" type="integer">Foreign key referencing the table.</ResponseField>
+<ResponseField name="tableNumber" type="string">Human-readable table label (e.g. `"T2"`).</ResponseField>
+<ResponseField name="zoneName" type="string">Name of the zone the table belongs to.</ResponseField>
+<ResponseField name="turnId" type="integer">Foreign key referencing the matched turn.</ResponseField>
+<ResponseField name="turnName" type="string">Name of the matched turn (e.g. `"General Turn"`).</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/reservations \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "date": "2025-08-15",
+    "reservationTime": "19:00",
+    "guestCount": 3,
+    "status": "Confirmada",
+    "createdAt": "2025-08-10T14:22:00Z",
+    "clientId": 1,
+    "clientName": "Juan Jimenez",
+    "tableId": 2,
+    "tableNumber": "T2",
+    "zoneName": "Terrace",
+    "turnId": 1,
+    "turnName": "General Turn"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of reservations. |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## GET /api/reservations/{id}
+
+Returns a single reservation by its numeric ID.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The reservation's unique numeric ID.
+</ParamField>
+
+### Response fields
+
+Same fields as `GET /api/reservations`.
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/reservations/1 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+{
+  "id": 1,
+  "date": "2025-08-15",
+  "reservationTime": "19:00",
+  "guestCount": 3,
+  "status": "Confirmada",
+  "createdAt": "2025-08-10T14:22:00Z",
+  "clientId": 1,
+  "clientName": "Juan Jimenez",
+  "tableId": 2,
+  "tableNumber": "T2",
+  "zoneName": "Terrace",
+  "turnId": 1,
+  "turnName": "General Turn"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Reservation with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Reservation object. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No reservation with the given ID. |
+
+---
+
+## GET /api/reservations/client/{clientId}
+
+Returns all reservations associated with a specific client, ordered by the service layer's default sort.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="clientId" type="integer" required>
+  The numeric ID of the client whose reservations to retrieve.
+</ParamField>
+
+### Response fields
+
+Array of `ReservationDto` objects (same shape as `GET /api/reservations`).
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/reservations/client/1 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "date": "2025-08-15",
+    "reservationTime": "19:00",
+    "guestCount": 3,
+    "status": "Confirmada",
+    "createdAt": "2025-08-10T14:22:00Z",
+    "clientId": 1,
+    "clientName": "Juan Jimenez",
+    "tableId": 2,
+    "tableNumber": "T2",
+    "zoneName": "Terrace",
+    "turnId": 1,
+    "turnName": "General Turn"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of reservations for the client (may be empty). |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## GET /api/reservations/date/{date}
+
+Returns all reservations for a specific calendar date. This is the primary query used by the dashboard and daily planning views.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="date" type="string" required>
+  Date in `yyyy-MM-dd` format. Example: `2025-08-15`.
+</ParamField>
+
+### Response fields
+
+Array of `ReservationDto` objects for that date.
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/reservations/date/2025-08-15 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "date": "2025-08-15",
+    "reservationTime": "19:00",
+    "guestCount": 3,
+    "status": "Confirmada",
+    "createdAt": "2025-08-10T14:22:00Z",
+    "clientId": 1,
+    "clientName": "Juan Jimenez",
+    "tableId": 2,
+    "tableNumber": "T2",
+    "zoneName": "Terrace",
+    "turnId": 1,
+    "turnName": "General Turn"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of reservations for that date (may be empty). |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## POST /api/reservations
+
+Creates a new reservation. The system validates that the table is free for the requested date/time before saving.
+
+**Authentication:** Bearer token required.
+
+### Request body
+
+<ParamField body="clientId" type="integer" required>
+  ID of the client making the reservation.
+</ParamField>
+
+<ParamField body="tableId" type="integer" required>
+  ID of the table to reserve.
+</ParamField>
+
+<ParamField body="date" type="string" required>
+  Date of the reservation in `yyyy-MM-dd` format.
+</ParamField>
+
+<ParamField body="reservationTime" type="string" required>
+  Start time in `HH:mm` format. Must fall within an active turn window (seed default: `08:00`–`23:00`).
+</ParamField>
+
+<ParamField body="guestCount" type="integer" required>
+  Number of guests attending. Should not exceed the table's `capacity`.
+</ParamField>
+
+### Response fields
+
+Returns the created `ReservationDto` with all resolved fields.
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/reservations \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clientId": 2,
+    "tableId": 3,
+    "date": "2025-08-20",
+    "reservationTime": "20:00",
+    "guestCount": 4
+  }'
+```
+
+```json 201 Created
+{
+  "id": 5,
+  "date": "2025-08-20",
+  "reservationTime": "20:00",
+  "guestCount": 4,
+  "status": "Pendiente",
+  "createdAt": "2025-08-10T15:00:00Z",
+  "clientId": 2,
+  "clientName": "Maria Lopez",
+  "tableId": 3,
+  "tableNumber": "T3",
+  "zoneName": "VIP",
+  "turnId": 1,
+  "turnName": "General Turn"
+}
+```
+
+```json 400 Bad Request
+{
+  "message": "Table T3 is not available at that time."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Reservation created. `Location` header points to `/api/reservations/{id}`. |
+| `400` | Table not available, invalid client/table ID, or other validation error. |
+| `401` | Missing or invalid Bearer token. |
+
+---
+
+## PUT /api/reservations/{id}
+
+Replaces all fields on an existing reservation. Uses the same body shape as `POST /api/reservations`. The availability check runs again — the update will fail if the new table/time combination is blocked.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the reservation to update.
+</ParamField>
+
+### Request body
+
+Same fields as `POST /api/reservations` — all fields required.
+
+### Response fields
+
+Returns the updated `ReservationDto`.
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/reservations/5 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clientId": 2,
+    "tableId": 3,
+    "date": "2025-08-20",
+    "reservationTime": "21:00",
+    "guestCount": 5
+  }'
+```
+
+```json 200 OK
+{
+  "id": 5,
+  "date": "2025-08-20",
+  "reservationTime": "21:00",
+  "guestCount": 5,
+  "status": "Pendiente",
+  "createdAt": "2025-08-10T15:00:00Z",
+  "clientId": 2,
+  "clientName": "Maria Lopez",
+  "tableId": 3,
+  "tableNumber": "T3",
+  "zoneName": "VIP",
+  "turnId": 1,
+  "turnName": "General Turn"
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated reservation. |
+| `400` | Availability conflict or validation failure. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No reservation with the given ID. |
+
+---
+
+## PUT /api/reservations/{id}/status/{statusId}
+
+Transitions a reservation to a new status by status ID. This is a lightweight operation — no body is required.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the reservation to update.
+</ParamField>
+
+<ParamField path="statusId" type="integer" required>
+  The target status ID. Valid values:
+
+  | ID | Status |
+  |----|--------|
+  | `1` | Confirmada (Active) |
+  | `2` | Pendiente (Pending) |
+  | `3` | Completada (Completed) |
+  | `4` | Cancelada (Cancelled) |
+</ParamField>
+
+### Response fields
+
+Returns the updated `ReservationDto` with the new `status` value.
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/reservations/5/status/3 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 200 OK
+{
+  "id": 5,
+  "date": "2025-08-20",
+  "reservationTime": "21:00",
+  "guestCount": 5,
+  "status": "Completada",
+  "createdAt": "2025-08-10T15:00:00Z",
+  "clientId": 2,
+  "clientName": "Maria Lopez",
+  "tableId": 3,
+  "tableNumber": "T3",
+  "zoneName": "VIP",
+  "turnId": 1,
+  "turnName": "General Turn"
+}
+```
+
+```json 400 Bad Request
+{
+  "message": "Invalid status ID."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Reservation with updated status. |
+| `400` | `statusId` does not correspond to a valid status. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No reservation with the given ID. |
+
+---
+
+## DELETE /api/reservations/{id}
+
+Permanently removes a reservation record. Returns `204 No Content` on success.
+
+**Authentication:** Bearer token required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the reservation to delete.
+</ParamField>
+
+<Warning>
+  Deleting a reservation immediately frees the table slot for new bookings. Consider setting the status to `Cancelada` instead of deleting if you need to retain the history.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/reservations/5 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Reservation with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Reservation deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `404` | No reservation with the given ID. |

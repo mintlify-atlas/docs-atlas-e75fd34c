@@ -1,0 +1,61 @@
+---
+title: "Logout — Stateless Session Acknowledgment"
+sidebarTitle: "Logout"
+description: "Acknowledge a logout intent for an authenticated user. The JWT is not invalidated server-side; the client must discard the token locally."
+---
+
+The logout endpoint exists as a clean, explicit signal that a client intends to end a session. Because the Restaurant API uses stateless JWT authentication — there is no server-side token store, Redis cache, or deny-list — the server cannot revoke a token once it has been issued. Calling this endpoint confirms that the request was made by a currently valid authenticated user, returns a success message, and then relies entirely on the **client** to delete or discard the token. Until the token's `exp` claim is reached (7 days after issuance) or the signing secret is rotated, the token remains cryptographically valid.
+
+## Endpoint
+
+```
+POST /api/auth/logout
+```
+
+**Authentication required:** Yes — Bearer token
+
+## Request Headers
+
+| Header | Value |
+|---|---|
+| `Authorization` | `Bearer <your_jwt_token>` |
+
+## Request Body
+
+None. This endpoint does not accept a request body.
+
+## Response
+
+A `200 OK` response with a plain acknowledgment message.
+
+<ResponseField name="message" type="string">
+  A fixed confirmation string: `"Logged out successfully."`
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url http://localhost:5052/api/auth/logout \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+```json Response (200)
+{
+  "message": "Logged out successfully."
+}
+```
+
+</CodeGroup>
+
+## Error Responses
+
+| Status | Condition |
+|---|---|
+| `401 Unauthorized` | No `Authorization` header provided, or the token is expired, malformed, or has an invalid signature |
+
+<Warning>
+  **The JWT is not invalidated server-side.** The Restaurant API does not maintain a token deny-list or session store. After calling this endpoint, the token returned at login remains cryptographically valid until its 7-day expiry elapses or the server's `JwtSettings:SecretKey` is rotated. Your client application **must** delete the token from storage (localStorage, a cookie, an in-memory variable) immediately after receiving the `200` response. Failure to do so means the token can still be used to authenticate requests even after the user has "logged out."
+</Warning>

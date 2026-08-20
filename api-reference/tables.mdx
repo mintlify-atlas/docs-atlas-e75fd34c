@@ -1,0 +1,482 @@
+---
+title: "Tables API — Restaurant Floor & Availability"
+sidebarTitle: "Tables"
+description: "Query real-time table status, check availability for a time slot, browse the floor-plan layout, and manage table records. Admin role required for write operations."
+---
+
+The Tables resource exposes every aspect of the restaurant's physical floor plan — from a high-level layout with per-zone occupancy summaries down to individual table availability checks for a specific date and time window. Read operations (all `GET` routes) are public and require no authentication. Creating, updating, or deleting a table requires the `Admin` role.
+
+<Note>
+  Table status (`Libre`, `Ocupada`, `Reservada`, `Bloqueada`) is computed at query time by cross-referencing active reservations and table locks. There is no separate field to manually set the status.
+</Note>
+
+## GET /api/tables
+
+Returns every table in the database enriched with its real-time computed status.
+
+**Authentication:** None.
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented table ID.</ResponseField>
+<ResponseField name="tableNumber" type="string">Human-readable label (e.g. `"T1"`, `"T2"`).</ResponseField>
+<ResponseField name="capacity" type="integer">Maximum number of guests the table seats.</ResponseField>
+<ResponseField name="status" type="string">
+  Real-time status. One of `Libre`, `Ocupada`, `Reservada`, or `Bloqueada`.
+</ResponseField>
+<ResponseField name="zoneName" type="string">Name of the zone the table belongs to (e.g. `"Terrace"`, `"VIP"`).</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/tables
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "tableNumber": "T1",
+    "capacity": 2,
+    "status": "Libre",
+    "zoneName": "Terrace"
+  },
+  {
+    "id": 2,
+    "tableNumber": "T2",
+    "capacity": 4,
+    "status": "Reservada",
+    "zoneName": "Terrace"
+  },
+  {
+    "id": 3,
+    "tableNumber": "T3",
+    "capacity": 6,
+    "status": "Libre",
+    "zoneName": "VIP"
+  },
+  {
+    "id": 4,
+    "tableNumber": "T4",
+    "capacity": 8,
+    "status": "Bloqueada",
+    "zoneName": "Indoor"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of tables with live status. |
+
+---
+
+## GET /api/tables/{id}
+
+Retrieves a single table by its numeric ID with real-time status.
+
+**Authentication:** None.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The table's unique numeric ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Table ID.</ResponseField>
+<ResponseField name="tableNumber" type="string">Human-readable table label.</ResponseField>
+<ResponseField name="capacity" type="integer">Seating capacity.</ResponseField>
+<ResponseField name="status" type="string">Real-time status: `Libre`, `Ocupada`, `Reservada`, or `Bloqueada`.</ResponseField>
+<ResponseField name="zoneName" type="string">Zone name.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/tables/1
+```
+
+```json 200 OK
+{
+  "id": 1,
+  "tableNumber": "T1",
+  "capacity": 2,
+  "status": "Libre",
+  "zoneName": "Terrace"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Table with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Table object. |
+| `404` | No table exists with the given ID. |
+
+---
+
+## GET /api/tables/layout
+
+Returns the complete restaurant floor plan: a per-zone occupancy summary alongside the full list of tables with their live status. Ideal for rendering a visual seating map.
+
+**Authentication:** None.
+
+### Response fields
+
+<ResponseField name="zones" type="array">
+  Array of `ZoneSummaryDto` objects.
+  <Expandable title="ZoneSummaryDto fields">
+    <ResponseField name="id" type="integer">Zone ID.</ResponseField>
+    <ResponseField name="name" type="string">Zone name (e.g. `"Terrace"`, `"VIP"`, `"Indoor"`, `"Outdoor"`).</ResponseField>
+    <ResponseField name="tableCount" type="integer">Total number of tables in this zone.</ResponseField>
+    <ResponseField name="occupancyPercent" type="number">Percentage of tables currently showing `Ocupada` status, rounded to one decimal place.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="tables" type="array">
+  Full array of all `TableDto` objects across all zones (same shape as `GET /api/tables`).
+</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/tables/layout
+```
+
+```json 200 OK
+{
+  "zones": [
+    { "id": 1, "name": "Terrace",  "tableCount": 2, "occupancyPercent": 50.0 },
+    { "id": 2, "name": "VIP",      "tableCount": 1, "occupancyPercent": 0.0  },
+    { "id": 3, "name": "Indoor",   "tableCount": 1, "occupancyPercent": 0.0  },
+    { "id": 4, "name": "Outdoor",  "tableCount": 0, "occupancyPercent": 0.0  }
+  ],
+  "tables": [
+    { "id": 1, "tableNumber": "T1", "capacity": 2, "status": "Ocupada",  "zoneName": "Terrace" },
+    { "id": 2, "tableNumber": "T2", "capacity": 4, "status": "Libre",    "zoneName": "Terrace" },
+    { "id": 3, "tableNumber": "T3", "capacity": 6, "status": "Libre",    "zoneName": "VIP"     },
+    { "id": 4, "tableNumber": "T4", "capacity": 8, "status": "Bloqueada","zoneName": "Indoor"  }
+  ]
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Layout object with zones and tables. |
+
+---
+
+## GET /api/tables/available
+
+Returns only those tables that have no overlapping confirmed/pending reservations and no table lock for the specified date and time window.
+
+**Authentication:** None.
+
+### Query parameters
+
+<ParamField query="date" type="string" required>
+  The date to check in `yyyy-MM-dd` format. Example: `2025-08-15`.
+</ParamField>
+
+<ParamField query="startTime" type="string" required>
+  Start of the time window in `HH:mm` format. Example: `19:00`.
+</ParamField>
+
+<ParamField query="endTime" type="string" required>
+  End of the time window in `HH:mm` format. Example: `21:00`.
+</ParamField>
+
+### Response fields
+
+Returns an array of `TableDto` objects (same fields as `GET /api/tables`), filtered to only those available during the requested window.
+
+<CodeGroup>
+```bash cURL
+curl -X GET \
+  "http://localhost:5052/api/tables/available?date=2025-08-15&startTime=19:00&endTime=21:00"
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "tableNumber": "T1",
+    "capacity": 2,
+    "status": "Libre",
+    "zoneName": "Terrace"
+  },
+  {
+    "id": 3,
+    "tableNumber": "T3",
+    "capacity": 6,
+    "status": "Libre",
+    "zoneName": "VIP"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of available tables (may be empty). |
+
+---
+
+## GET /api/tables/{id}/availability
+
+Checks whether a single specific table is free during the given time window. Returns a lightweight boolean response instead of a full object.
+
+**Authentication:** None.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The table's unique numeric ID.
+</ParamField>
+
+### Query parameters
+
+<ParamField query="date" type="string" required>
+  Date in `yyyy-MM-dd` format. Example: `2025-08-15`.
+</ParamField>
+
+<ParamField query="startTime" type="string" required>
+  Start time in `HH:mm` format. Example: `19:00`.
+</ParamField>
+
+<ParamField query="endTime" type="string" required>
+  End time in `HH:mm` format. Example: `21:00`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="tableId" type="integer">The ID that was checked.</ResponseField>
+<ResponseField name="isAvailable" type="boolean">`true` if the table has no conflicting reservations or locks in the window.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET \
+  "http://localhost:5052/api/tables/2/availability?date=2025-08-15&startTime=19:00&endTime=21:00"
+```
+
+```json 200 OK
+{
+  "tableId": 2,
+  "isAvailable": false
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Availability result object. |
+
+---
+
+## GET /api/tables/number/{tableNumber}
+
+Looks up a table by its string identifier (e.g. `T1`) rather than its numeric database ID. Useful when the client only knows the label printed on the table marker.
+
+**Authentication:** None.
+
+### Path parameters
+
+<ParamField path="tableNumber" type="string" required>
+  The table's string label, e.g. `T1`, `T2`, `T3`.
+</ParamField>
+
+### Response fields
+
+Same fields as `GET /api/tables/{id}`.
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/tables/number/T3
+```
+
+```json 200 OK
+{
+  "id": 3,
+  "tableNumber": "T3",
+  "capacity": 6,
+  "status": "Libre",
+  "zoneName": "VIP"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Table with number T99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Table object. |
+| `404` | No table with that label exists. |
+
+---
+
+## POST /api/tables
+
+Creates a new table and assigns it to an existing zone.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Request body
+
+<ParamField body="tableNumber" type="string" required>
+  Human-readable label for the table (e.g. `"T5"`). Should be unique by convention.
+</ParamField>
+
+<ParamField body="capacity" type="integer" required>
+  Maximum guest capacity (must be a positive integer).
+</ParamField>
+
+<ParamField body="zoneId" type="integer" required>
+  ID of the zone to assign this table to. Must reference an existing zone.
+</ParamField>
+
+### Response fields
+
+Returns the newly created `TableDto` with its assigned `id` and resolved `zoneName`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/tables \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tableNumber": "T5",
+    "capacity": 4,
+    "zoneId": 2
+  }'
+```
+
+```json 201 Created
+{
+  "id": 5,
+  "tableNumber": "T5",
+  "capacity": 4,
+  "status": "Libre",
+  "zoneName": "VIP"
+}
+```
+
+```json 400 Bad Request
+{
+  "message": "Zone with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Table created. `Location` header points to `/api/tables/{id}`. |
+| `400` | Validation error, e.g. invalid `zoneId`. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Authenticated but not in the `Admin` role. |
+
+---
+
+## PUT /api/tables/{id}
+
+Replaces all fields on an existing table. Uses the same `CreateTableRequest` body as `POST`.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the table to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="tableNumber" type="string" required>Updated table label.</ParamField>
+<ParamField body="capacity" type="integer" required>Updated seating capacity.</ParamField>
+<ParamField body="zoneId" type="integer" required>Updated zone assignment.</ParamField>
+
+### Response fields
+
+Returns the updated `TableDto`.
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/tables/5 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tableNumber": "T5",
+    "capacity": 6,
+    "zoneId": 3
+  }'
+```
+
+```json 200 OK
+{
+  "id": 5,
+  "tableNumber": "T5",
+  "capacity": 6,
+  "status": "Libre",
+  "zoneName": "Indoor"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Table with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated table object. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No table with the given ID. |
+
+---
+
+## DELETE /api/tables/{id}
+
+Permanently removes a table record. Returns `204 No Content` on success.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the table to delete.
+</ParamField>
+
+<Warning>
+  Deleting a table that has existing reservations or locks may produce a cascade. Ensure there are no active future reservations for the table before deleting.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/tables/5 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Table with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Table deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No table with the given ID. |

@@ -1,0 +1,67 @@
+---
+title: "Get Current User — Read Identity from JWT Claims"
+sidebarTitle: "Current User"
+description: "Return the authenticated user's id, username, and role decoded directly from the validated JWT Bearer token claims — no database query is made."
+---
+
+The `/me` endpoint provides a quick way for a client application to confirm who is currently authenticated and what role they hold — without needing to cache that information locally. Rather than querying the database, the controller reads the three standard claims (`NameIdentifier`, `Name`, and `Role`) that were embedded in the JWT at login time and returns them as a `UserDto`. Because the response is derived entirely from the token, it always reflects the state of the user's account **at the moment the token was issued**.
+
+## Endpoint
+
+```
+GET /api/auth/me
+```
+
+**Authentication required:** Yes — Bearer token
+
+## Request Headers
+
+| Header | Value |
+|---|---|
+| `Authorization` | `Bearer <your_jwt_token>` |
+
+## Response
+
+A `200 OK` response returns a `UserDto` populated from the validated JWT claims. No database round-trip is performed.
+
+<ResponseField name="id" type="integer">
+  The user's database ID, decoded from the `ClaimTypes.NameIdentifier` claim embedded in the JWT at login.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The user's unique username, decoded from the `ClaimTypes.Name` claim embedded in the JWT at login.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The role assigned to the user (`"Admin"` or `"User"`), decoded from the `ClaimTypes.Role` claim embedded in the JWT at login.
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url http://localhost:5052/api/auth/me \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+```json Response (200)
+{
+  "id": 1,
+  "username": "admin",
+  "role": "Admin"
+}
+```
+
+</CodeGroup>
+
+## Error Responses
+
+| Status | Condition |
+|---|---|
+| `401 Unauthorized` | No `Authorization` header provided, or the token is expired, malformed, or has an invalid signature |
+
+<Note>
+  The response is built entirely from **JWT claims** — the controller never queries the database. This means that if a user's role or username is changed in the database after the token was issued, `GET /api/auth/me` will still return the **old values** until the user logs in again and receives a new token. Always treat this endpoint as a reflection of the token's payload, not the live database record.
+</Note>

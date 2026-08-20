@@ -1,0 +1,138 @@
+{
+  "projectType": "api-service",
+  "projectName": "Restaurant API",
+  "projectDescription": "A REST API for restaurant reservation management built with ASP.NET Core 10, featuring JWT authentication, table management, reservations, a waiting list, and a real-time dashboard.",
+  "theme": "luma",
+  "primaryColor": "#E85D26",
+  "lightColor": "#FFF4EE",
+  "darkColor": "#1A0A04",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "authentication"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/data-model",
+              "guides/table-statuses",
+              "guides/reservation-lifecycle",
+              "guides/waiting-list",
+              "guides/error-handling"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api-reference/overview"
+            ]
+          },
+          {
+            "group": "Auth",
+            "pages": [
+              "api-reference/auth/login",
+              "api-reference/auth/register",
+              "api-reference/auth/me",
+              "api-reference/auth/logout"
+            ]
+          },
+          {
+            "group": "Resources",
+            "pages": [
+              "api-reference/clients",
+              "api-reference/tables",
+              "api-reference/zones",
+              "api-reference/reservations",
+              "api-reference/turns",
+              "api-reference/statuses",
+              "api-reference/table-locks",
+              "api-reference/waiting-list",
+              "api-reference/dashboard"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "JWT Bearer authentication with role-based access (Admin vs. standard users)",
+    "Table management with real-time status (Libre, Ocupada, Reservada, Bloqueada)",
+    "Restaurant layout endpoint returning zone occupancy and table statuses in one call",
+    "Full reservation lifecycle: create, update, filter by client/date, change status",
+    "Waiting list with promote-to-reservation workflow",
+    "Table locks for blocking tables during maintenance or events",
+    "Real-time dashboard with occupancy metrics, active reservations, and waiting list counts",
+    "Automatic database migration and seed data on startup",
+    "Global exception middleware with consistent JSON error responses",
+    "CORS support for frontend origins (localhost:5173, localhost:3000)"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "POST /api/auth/register",
+    "POST /api/auth/logout",
+    "GET /api/auth/me",
+    "GET /api/clients",
+    "GET /api/clients/{id}",
+    "POST /api/clients",
+    "PUT /api/clients/{id}",
+    "DELETE /api/clients/{id}",
+    "GET /api/tables/layout",
+    "GET /api/tables",
+    "GET /api/tables/{id}",
+    "GET /api/tables/available",
+    "GET /api/tables/{id}/availability",
+    "GET /api/tables/number/{tableNumber}",
+    "POST /api/tables",
+    "PUT /api/tables/{id}",
+    "DELETE /api/tables/{id}",
+    "GET /api/zones",
+    "GET /api/zones/{id}",
+    "POST /api/zones",
+    "PUT /api/zones/{id}",
+    "DELETE /api/zones/{id}",
+    "GET /api/reservations",
+    "GET /api/reservations/{id}",
+    "GET /api/reservations/client/{clientId}",
+    "GET /api/reservations/date/{date}",
+    "POST /api/reservations",
+    "PUT /api/reservations/{id}",
+    "PUT /api/reservations/{id}/status/{statusId}",
+    "DELETE /api/reservations/{id}",
+    "GET /api/turns",
+    "GET /api/turns/{id}",
+    "POST /api/turns",
+    "PUT /api/turns/{id}",
+    "DELETE /api/turns/{id}",
+    "GET /api/statuses",
+    "GET /api/statuses/{id}",
+    "POST /api/statuses",
+    "PUT /api/statuses/{id}",
+    "DELETE /api/statuses/{id}",
+    "GET /api/tablelocks",
+    "GET /api/tablelocks/{id}",
+    "POST /api/tablelocks",
+    "PUT /api/tablelocks/{id}",
+    "DELETE /api/tablelocks/{id}",
+    "GET /api/waitinglist",
+    "GET /api/waitinglist/{id}",
+    "POST /api/waitinglist",
+    "PUT /api/waitinglist/{id}",
+    "PATCH /api/waitinglist/{id}/status",
+    "POST /api/waitinglist/{id}/promote/{tableId}",
+    "DELETE /api/waitinglist/{id}",
+    "GET /api/dashboard"
+  ]
+}

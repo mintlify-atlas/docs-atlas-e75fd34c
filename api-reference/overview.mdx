@@ -1,0 +1,135 @@
+---
+title: "Restaurant API Reference Overview"
+sidebarTitle: "Overview"
+description: "Complete reference for the Restaurant API — base URL, authentication, error format, roles, and all available resource groups."
+---
+
+The Restaurant API is a RESTful service for managing every aspect of a restaurant's reservation workflow. Built on ASP.NET Core 10 with Entity Framework Core and SQL Server, it covers everything from table availability and dining-zone layouts to walk-in queues and real-time dashboard metrics. All request and response bodies use `application/json`, and protected endpoints are secured with short-lived JWT Bearer tokens issued at login.
+
+## Base URL
+
+```
+http://localhost:5052
+```
+
+All endpoints are relative to this base. For example, the login endpoint is reached at `http://localhost:5052/api/auth/login`.
+
+## Authentication
+
+Protected endpoints require a valid JWT Bearer token obtained from `POST /api/auth/login`. Include it in every request using the `Authorization` header:
+
+```
+Authorization: Bearer <your_token>
+```
+
+Tokens are signed with HMAC-SHA256, scoped to the issuer `RestauranteAPI` and audience `RestauranteApp`, and expire **7 days** after issuance. There is no server-side token store — expiry and signature validation are the sole revocation mechanisms.
+
+<Note>
+  Endpoints marked **Admin** in the tables below require the authenticated user's JWT to carry the `Admin` role claim. Requests from users with any other role will receive `403 Forbidden`.
+</Note>
+
+## Role System
+
+| Role | Capabilities |
+|---|---|
+| `Admin` | Full access including creating, updating, and deleting tables, zones, and turns |
+| *(any authenticated user)* | Access to all standard authenticated endpoints: reservations, clients, statuses, table locks, waiting list, and dashboard |
+
+## Content-Type
+
+All request bodies must be sent as JSON. Set the header on every mutating request:
+
+```
+Content-Type: application/json
+```
+
+## Error Format
+
+Every error response follows a consistent envelope so clients can parse failures uniformly:
+
+```json
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "A human-readable description of what went wrong."
+  }
+}
+```
+
+| HTTP Status | Trigger |
+|---|---|
+| `400 Bad Request` | `InvalidOperationException` (e.g., duplicate username) |
+| `401 Unauthorized` | `UnauthorizedAccessException` (e.g., wrong credentials) |
+| `404 Not Found` | `KeyNotFoundException` (e.g., resource does not exist) |
+| `500 Internal Server Error` | Unexpected server-side failures |
+
+## Resource Groups
+
+<CardGroup cols={2}>
+  <Card title="Auth" icon="lock" href="/api-reference/auth/login">
+    **`/api/auth`**
+
+    Authenticate users and manage sessions. Covers login (returns JWT), registration with role assignment, current-user retrieval from token claims, and a stateless logout acknowledgment.
+  </Card>
+  <Card title="Clients" icon="users" href="/api-reference/clients">
+    **`/api/clients`**
+
+    Full CRUD for restaurant clients. Each client record stores a first name, last name, phone number, and a unique ID card number used to prevent duplicates.
+  </Card>
+  <Card title="Tables" icon="grid-2" href="/api-reference/tables">
+    **`/api/tables`**
+
+    Table management with real-time status (`Libre`, `Ocupada`, `Reservada`, `Bloqueada`). Includes availability queries by date and time window, restaurant floor-plan layout, and lookup by table number. Create, update, and delete require the `Admin` role.
+  </Card>
+  <Card title="Zones" icon="map" href="/api-reference/zones">
+    **`/api/zones`**
+
+    Manage named dining zones such as Terrace, VIP, Indoor, and Outdoor. Each zone has an availability flag. Read endpoints are public; write operations are Admin-only.
+  </Card>
+  <Card title="Reservations" icon="calendar" href="/api-reference/reservations">
+    **`/api/reservations`**
+
+    Core reservation CRUD. Query reservations by client or date, update reservation details, and transition a reservation through its status lifecycle (`Confirmada`, `Pendiente`, `Completada`, `Cancelada`) via a dedicated status-change endpoint.
+  </Card>
+  <Card title="Turns" icon="clock" href="/api-reference/turns">
+    **`/api/turns`**
+
+    Define named service turns (e.g., "General Turn 08:00 – 23:00") that are assigned to reservations. Turns carry start time, end time, and an active flag. Write operations require `Admin`.
+  </Card>
+  <Card title="Statuses" icon="tag" href="/api-reference/statuses">
+    **`/api/statuses`**
+
+    Manage the reservation status catalogue. Seeded defaults are Active, Pending, Completed, and Cancelled. Any authenticated user can read and write statuses.
+  </Card>
+  <Card title="Table Locks" icon="lock-keyhole" href="/api-reference/table-locks">
+    **`/api/tablelocks`**
+
+    Block individual tables from being reserved for a specified date and time range with a reason (e.g., maintenance, private event). Locks are respected by the availability query on `/api/tables/available`.
+  </Card>
+  <Card title="Waiting List" icon="list-ol" href="/api-reference/waiting-list">
+    **`/api/waitinglist`**
+
+    Walk-in queue management. Add parties to the waiting list with a preferred zone, track status transitions (`EnEspera` → `Asignado` / `Cancelado`), and promote a waiting entry directly into a confirmed reservation when a suitable table opens.
+  </Card>
+  <Card title="Dashboard" icon="chart-bar" href="/api-reference/dashboard">
+    **`/api/dashboard`**
+
+    Single endpoint that returns real-time restaurant metrics — current table occupancy, today's reservation counts by status, and waiting-list depth — ideal for front-of-house display screens.
+  </Card>
+</CardGroup>
+
+## Seed Data
+
+The application automatically seeds the database on first run so you can test immediately:
+
+| Resource | Seeded Values |
+|---|---|
+| **Users** | `admin` / `Admin123!` (role: `Admin`) |
+| **Clients** | Juan Jimenez, Maria Lopez, Carlos Fernandez |
+| **Zones** | Terrace, VIP, Indoor, Outdoor |
+| **Turn** | General Turn (08:00 – 23:00) |
+| **Tables** | T1 (Terrace, cap 2), T2 (Terrace, cap 4), T3 (VIP, cap 6), T4 (Indoor, cap 8) |
+
+## CORS
+
+The API allows cross-origin requests from `http://localhost:5173` and `http://localhost:3000` with all methods and headers, including credentials.

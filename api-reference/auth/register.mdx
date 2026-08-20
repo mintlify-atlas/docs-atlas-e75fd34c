@@ -1,0 +1,102 @@
+---
+title: "Register — Create a New Restaurant API User"
+sidebarTitle: "Register"
+description: "Create a new user account with a username, password, full name, email, and role. Returns the saved user record on success."
+---
+
+The registration endpoint creates a new user account in the database after verifying that neither the requested username nor the email address is already taken. Passwords are never stored in plain text — the service hashes them with BCrypt before writing to the database. On success, the response returns the new user's record; no token is issued automatically, so the caller must follow up with a `POST /api/auth/login` request to obtain a JWT.
+
+## Endpoint
+
+```
+POST /api/auth/register
+```
+
+**Authentication required:** No
+
+**Content-Type:** `application/json`
+
+## Request Body
+
+<ParamField body="username" type="string" required>
+  The desired username for the new account. Must be unique across all users. Case-sensitive.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The plain-text password for the account. The service hashes this value with BCrypt before persisting it — the raw password is never stored.
+</ParamField>
+
+<ParamField body="fullName" type="string" required>
+  The user's display name, stored as-is (e.g. `"Jane Smith"`). Not required to be unique.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  A valid email address for the account. Must be unique across all users.
+</ParamField>
+
+<ParamField body="role" type="string" required>
+  The role to assign to the new account. Accepted values are `"Admin"` (full privileges, including table/zone/turn management) and `"User"` (standard authenticated access). This value is embedded as a claim in any JWT issued for this account after login.
+</ParamField>
+
+## Response
+
+A `200 OK` response returns a `UserDto` containing the persisted user's details.
+
+<ResponseField name="id" type="integer">
+  The auto-generated database primary key assigned to the new user.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The username that was registered, echoed back from the saved record.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The role that was assigned to the account (`"Admin"` or `"User"`).
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url http://localhost:5052/api/auth/register \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "username": "jsmith",
+    "password": "Secure@Pass99",
+    "fullName": "Jane Smith",
+    "email": "jane.smith@example.com",
+    "role": "User"
+  }'
+```
+
+```json Request Body
+{
+  "username": "jsmith",
+  "password": "Secure@Pass99",
+  "fullName": "Jane Smith",
+  "email": "jane.smith@example.com",
+  "role": "User"
+}
+```
+
+```json Success Response (200)
+{
+  "id": 2,
+  "username": "jsmith",
+  "role": "User"
+}
+```
+
+</CodeGroup>
+
+## Error Responses
+
+| Status | Condition | Response Body |
+|---|---|---|
+| `400 Bad Request` | `username` or `email` already exists in the database | `{ "message": "Username or Email already exists." }` |
+
+<Note>
+  Passwords are hashed with **BCrypt** (`BCrypt.Net.BCrypt.HashPassword`) before being written to the database. The plain-text password is never logged or persisted. After a successful registration, call `POST /api/auth/login` with the same credentials to receive a JWT Bearer token.
+</Note>

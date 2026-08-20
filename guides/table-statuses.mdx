@@ -1,0 +1,159 @@
+---
+title: "Real-Time Table Statuses and Availability Endpoints"
+sidebarTitle: "Table Statuses"
+description: "Learn how the Restaurant API computes Libre, Ocupada, Reservada, and Bloqueada statuses in real time from reservations and locks — no stored field."
+---
+
+Every table in the Restaurant API carries a live status that reflects what is actually happening at that table *right now*. Unlike a simple stored flag, the status is computed on-the-fly each time you call a table endpoint: the `TableService` queries today's reservations and active locks, then applies a priority-ordered set of rules to return one of four possible values. This means you always see an accurate picture of the floor — no stale data, no background jobs required.
+
+## The Four Status Values
+
+<CardGroup cols={2}>
+  <Card title="Libre" icon="circle-check" color="#22c55e">
+    **Free.** The table has no reservation and no active lock for today. It is fully available to walk-in guests or new reservations.
+  </Card>
+  <Card title="Ocupada" icon="circle-dot" color="#f59e0b">
+    **Occupied.** An active reservation exists for today whose `StartTime ≤ now ≤ EndTime`. A guest is currently seated at this table.
+  </Card>
+  <Card title="Reservada" icon="calendar-check" color="#3b82f6">
+    **Reserved.** The table has at least one reservation today but the current time is outside all booked windows. The table is free now but spoken for later.
+  </Card>
+  <Card title="Bloqueada" icon="lock" color="#ef4444">
+    **Locked.** A `TableLock` record covers today's date for this table. Staff have manually blocked the table for maintenance, a private event, or other operational reasons.
+  </Card>
+</CardGroup>
+
+## How Statuses Are Computed
+
+Status is never stored as a database column. The `TableService` evaluates a deterministic priority chain every time table data is returned:
+
+<Steps>
+  <Step title="Check for a TableLock on today">
+    If any `TableLock` row exists with `TableId = this table` and `Date = today`, the status is immediately **Bloqueada** — locks take the highest priority regardless of reservations.
+  </Step>
+  <Step title="Check for an ongoing reservation">
+    If a `Reservation` row exists with `TableId = this table`, `Date = today`, `StartTime ≤ now`, and `EndTime ≥ now`, the status is **Ocupada**.
+  </Step>
+  <Step title="Check for any reservation today">
+    If a `Reservation` row exists with `TableId = this table` and `Date = today` (but the window is in the future or past), the status is **Reservada**.
+  </Step>
+  <Step title="Default to free">
+    If none of the above conditions are met, the status is **Libre**.
+  </Step>
+</Steps>
+
+<Note>
+  The `GET /api/tables` endpoint loads all today's reservations and locks in two bulk queries, then computes every table's status in memory for efficiency. Individual table lookups (`GET /api/tables/{id}`) use per-table async queries instead.
+</Note>
+
+---
+
+## Choosing the Right Endpoint
+
+| Endpoint | Use Case |
+|----------|----------|
+| `GET /api/tables` | Full list of all tables with their real-time status — ideal for a floor-management dashboard |
+| `GET /api/tables/layout` | Zone-grouped floor plan (zones + tables with status) — ideal for a visual seating map |
+| `GET /api/tables/{id}` | Single table with real-time status — use when you already know the table ID |
+| `GET /api/tables/number/{tableNumber}` | Single table lookup by human-readable number (e.g. `T3`) |
+
+<Tip>
+  Neither `GET /api/tables` nor `GET /api/tables/layout` require authentication — they are public read endpoints. Use them freely in front-end applications without a JWT token.
+</Tip>
+
+---
+
+## Availability Check Endpoints
+
+Use the availability endpoints to determine whether a specific time slot can be booked **before** attempting to create a reservation. Both endpoints use overlapping-interval logic: a slot is blocked if `startTime < existingEnd AND endTime > existingStart`.
+
+### List all available tables
+
+```
+GET /api/tables/available?date=2025-08-15&startTime=19:00&endTime=20:00
+```
+
+Returns every table that has **no** reservation and **no** lock overlapping the requested window. All returned tables carry `"status": "Libre"`.
+
+### Check a specific table
+
+```
+GET /api/tables/{id}/availability?date=2025-08-15&startTime=19:00&endTime=20:00
+```
+
+Returns a boolean (`true` / `false`) indicating whether the given table is free during the requested window.
+
+### Query parameter format
+
+<ParamField query="date" type="string" required>
+  Reservation date in `yyyy-MM-dd` format. Example: `2025-08-15`
+</ParamField>
+
+<ParamField query="startTime" type="string" required>
+  Slot start time in `HH:mm` 24-hour format. Example: `19:00`
+</ParamField>
+
+<ParamField query="endTime" type="string" required>
+  Slot end time in `HH:mm` 24-hour format. Example: `20:00`
+</ParamField>
+
+### Example requests
+
+```bash
+# Find all free tables for dinner on 15 August 2025
+curl "http://localhost:5052/api/tables/available?date=2025-08-15&startTime=19:00&endTime=20:00"
+
+# Check if table 3 is free at the same time
+curl "http://localhost:5052/api/tables/3/availability?date=2025-08-15&startTime=19:00&endTime=20:00"
+```
+
+### Example response — `GET /api/tables/available`
+
+```json
+[
+  {
+    "id": 1,
+    "tableNumber": "1",
+    "capacity": 2,
+    "status": "Libre",
+    "zoneName": "Terrace"
+  },
+  {
+    "id": 4,
+    "tableNumber": "4",
+    "capacity": 8,
+    "status": "Libre",
+    "zoneName": "Indoor"
+  }
+]
+```
+
+### Example response — `GET /api/tables/{id}/availability`
+
+```json
+true
+```
+
+<Warning>
+  `GET /api/tables/available` excludes tables that are reserved or locked in the requested window but does **not** filter by guest capacity. Always verify that the table's `capacity` meets your party size before creating a reservation.
+</Warning>
+
+---
+
+## TableLock Impact on Status
+
+A `TableLock` suppresses all other status signals. Even if a valid `Reservation` exists inside a locked window, the table will appear as **Bloqueada** on the status endpoints. Locks are managed via `POST /api/tablelocks` (requires authentication) and released with `DELETE /api/tablelocks/{id}`.
+
+```bash
+# Block table 2 for cleaning on 16 August 2025
+curl -X POST "http://localhost:5052/api/tablelocks" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tableId": 2,
+    "date": "2025-08-16",
+    "startTime": "10:00",
+    "endTime": "12:00",
+    "reason": "Deep cleaning"
+  }'
+```

@@ -1,47 +1,245 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Restaurant API Quickstart: Up and Running Fast"
+sidebarTitle: "Quickstart"
+description: "Clone, configure, and run the Restaurant API locally in minutes — then make your first authenticated call to retrieve the live table layout."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+This guide walks you through every step needed to get the Restaurant API running on your machine and making your first real API call. By the end you will have a fully seeded local instance and a Bearer token in hand, ready to explore any endpoint in the collection.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+
+  <Step title="Prerequisites">
+    Before you begin, make sure the following tools are installed:
+
+    **1. .NET 10 SDK**
+
+    Download and install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) for your platform. Verify the installation:
 
     ```bash
-    npm install your-package
+    dotnet --version
+    # Expected: 10.x.x
     ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+    **2. SQL Server**
+
+    The API requires a running SQL Server instance (Express edition is sufficient). You can use:
+
+    - **SQL Server Express** — free, local, Windows/Linux
+    - **SQL Server Developer** — full-featured, free for development
+    - **Docker** — spin up SQL Server in a container:
 
     ```bash
-    your-cli init
+    docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Password1" \
+      -p 1433:1433 --name sql-restaurant \
+      -d mcr.microsoft.com/mssql/server:2022-latest
     ```
+
+    Confirm you can connect to your SQL Server instance before proceeding.
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Clone and Configure">
+    Clone the repository and open the project directory:
 
     ```bash
-    your-cli start
+    git clone https://github.com/marchena96/restaurant-dotnet-api.git
+    cd restaurant-dotnet-api
     ```
+
+    Open `appsettings.json` and update the two sections below to match your environment.
+
+    **Connection string** — replace the `Server` value with your SQL Server instance name or address:
+
+    ```json
+    {
+      "ConnectionStrings": {
+        "ConnectionSql": "Server=YOUR_SERVER\\SQLEXPRESS;Database=TheRestaurant_DB;Trusted_Connection=True;MultipleActiveResultSets=True;TrustServerCertificate=True"
+      }
+    }
+    ```
+
+    Common values for `Server`:
+    - `localhost\\SQLEXPRESS` — local Express instance
+    - `localhost,1433` — Docker or TCP connection
+    - `.` — default local instance
+
+    **JWT settings** — replace the placeholder `SecretKey` with a strong secret of at least 32 characters:
+
+    ```json
+    {
+      "JwtSettings": {
+        "SecretKey": "Your_Secret_Key_At_Least_32_Characters_Long",
+        "Issuer": "RestauranteAPI",
+        "Audience": "RestauranteApp",
+        "ExpiryInDays": 7
+      }
+    }
+    ```
+
+    <Note>
+      Keep your `SecretKey` out of source control. For production, inject it via an environment variable or a secrets manager and reference it with `JwtSettings__SecretKey` in your environment.
+    </Note>
   </Step>
+
+  <Step title="Run the API">
+    Start the development server:
+
+    ```bash
+    dotnet run
+    ```
+
+    On first launch the API automatically:
+
+    1. **Applies EF Core migrations** — `context.Database.Migrate()` runs in `Program.cs`, creating the `TheRestaurant_DB` database and all tables if they do not yet exist.
+    2. **Seeds reference data** — `SeedData.Initialize(context)` populates the database with a ready-to-use dataset:
+
+    | Entity | Seeded Data |
+    |---|---|
+    | **Users** | `admin` / `Admin123!` (role: `Admin`) |
+    | **Zones** | Terrace, VIP, Indoor, Outdoor |
+    | **Turns** | General Turn (08:00–23:00) |
+    | **Tables** | T1 (Terrace, cap. 2), T2 (Terrace, cap. 4), T3 (VIP, cap. 6), T4 (Indoor, cap. 8) |
+    | **Clients** | Juan Jimenez, Maria Lopez, Carlos Fernandez |
+
+    You should see output similar to:
+
+    ```
+    info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+          Executed DbCommand (42ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+    info: Microsoft.Hosting.Lifetime[14]
+          Now listening on: http://localhost:5052
+    info: Microsoft.Hosting.Lifetime[0]
+          Application started.
+    ```
+
+    The API is now listening at **`http://localhost:5052`**.
+  </Step>
+
+  <Step title="Authenticate">
+    Exchange the seeded admin credentials for a JWT Bearer token.
+
+    **Request:**
+
+    <CodeGroup>
+
+    ```bash cURL
+    curl -s -X POST http://localhost:5052/api/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"username": "admin", "password": "Admin123!"}'
+    ```
+
+    ```json Request Body
+    {
+      "username": "admin",
+      "password": "Admin123!"
+    }
+    ```
+
+    </CodeGroup>
+
+    **Response:**
+
+    ```json
+    {
+      "user": {
+        "id": 1,
+        "username": "admin",
+        "role": "Admin"
+      },
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1laWRlbnRpZmllciI6IjEiLCJ1bmlxdWVfbmFtZSI6ImFkbWluIiwicm9sZSI6IkFkbWluIiwiZW1haWwiOiJhZG1pbkByZXN0YXVyYW50LmNvbSIsIm5iZiI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwNjA0ODAwLCJpc3MiOiJSZXN0YXVyYW50ZUFQSQ..."
+    }
+    ```
+
+    Copy the `token` value — you will pass it as a Bearer token in every subsequent request. The token is valid for **7 days** by default (controlled by `JwtSettings.ExpiryInDays`).
+
+    <Tip>
+      Store the token in a shell variable for convenience during testing:
+      ```bash
+      TOKEN=$(curl -s -X POST http://localhost:5052/api/auth/login \
+        -H "Content-Type: application/json" \
+        -d '{"username": "admin", "password": "Admin123!"}' \
+        | grep -o '"token":"[^"]*"' | cut -d'"' -f4)
+      ```
+    </Tip>
+  </Step>
+
+  <Step title="Make Your First API Call">
+    Retrieve the full restaurant floor plan — all zones and their tables with current real-time status — using `GET /api/tables/layout`. This endpoint is public (no authentication required), making it a great first call.
+
+    <CodeGroup>
+
+    ```bash cURL (no auth)
+    curl -s http://localhost:5052/api/tables/layout
+    ```
+
+    ```bash cURL (with Bearer token)
+    curl -s http://localhost:5052/api/tables/layout \
+      -H "Authorization: Bearer $TOKEN"
+    ```
+
+    </CodeGroup>
+
+    **Example Response:**
+
+    ```json
+    [
+      {
+        "zoneId": 1,
+        "zoneName": "Terrace",
+        "isAvailable": true,
+        "tables": [
+          {
+            "id": 1,
+            "tableNumber": "1",
+            "capacity": 2,
+            "status": "Libre"
+          },
+          {
+            "id": 2,
+            "tableNumber": "2",
+            "capacity": 4,
+            "status": "Libre"
+          }
+        ]
+      },
+      {
+        "zoneId": 2,
+        "zoneName": "VIP",
+        "isAvailable": true,
+        "tables": [
+          {
+            "id": 3,
+            "tableNumber": "3",
+            "capacity": 6,
+            "status": "Libre"
+          }
+        ]
+      },
+      {
+        "zoneId": 3,
+        "zoneName": "Indoor",
+        "isAvailable": true,
+        "tables": [
+          {
+            "id": 4,
+            "tableNumber": "4",
+            "capacity": 8,
+            "status": "Libre"
+          }
+        ]
+      }
+    ]
+    ```
+
+    Table `status` values:
+
+    | Value | Meaning |
+    |---|---|
+    | `Libre` | Available right now |
+    | `Reservada` | Has an upcoming reservation |
+    | `Ocupada` | Currently occupied |
+    | `Bloqueada` | Locked by a TableLock entry |
+
+    You are now fully set up. Explore the rest of the API by creating a reservation, adding a client, or hitting the real-time dashboard at `GET /api/dashboard`.
+  </Step>
+
 </Steps>
-
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>

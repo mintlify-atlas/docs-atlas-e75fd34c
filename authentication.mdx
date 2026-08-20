@@ -1,0 +1,341 @@
+---
+title: "Restaurant API Authentication and Authorization Guide"
+sidebarTitle: "Authentication"
+description: "Learn how to obtain JWT Bearer tokens, register users, pass credentials on protected requests, and leverage role-based access control in the Restaurant API."
+---
+
+The Restaurant API uses **JWT Bearer authentication** issued by the `/api/auth` endpoints and validated on every subsequent request via the standard `Authorization: Bearer <token>` header. Passwords are hashed at rest with BCrypt.Net-Next — plain-text credentials are never stored or logged. Tokens are stateless HS256-signed JWTs, which means the server holds no session state: verification happens entirely through the cryptographic signature and the claims embedded in the token itself.
+
+## How JWT Auth Works
+
+```
+Client                              Restaurant API
+  │                                       │
+  │  POST /api/auth/login                 │
+  │  { username, password } ─────────────▶│
+  │                                       │  1. Look up user in DB
+  │                                       │  2. BCrypt.Verify(password, hash)
+  │                                       │  3. Build Claims (id, name, role, email)
+  │                                       │  4. Sign token with SecretKey (HS256)
+  │◀───────────────── { user, token } ────│
+  │                                       │
+  │  GET /api/reservations                │
+  │  Authorization: Bearer <token> ──────▶│
+  │                                       │  5. Validate signature + expiry
+  │                                       │  6. Extract claims → HttpContext.User
+  │◀───────────────── 200 [ … ]  ─────────│
+```
+
+The signing key, issuer, audience, and expiry are all driven by `appsettings.json`:
+
+```json
+{
+  "JwtSettings": {
+    "SecretKey": "Your_Secret_Key_At_Least_32_Characters_Long",
+    "Issuer": "RestauranteAPI",
+    "Audience": "RestauranteApp",
+    "ExpiryInDays": 7
+  }
+}
+```
+
+## Endpoints
+
+### POST /api/auth/login
+
+Validates credentials and returns a signed JWT alongside the authenticated user's profile. This endpoint is public — no token is required to call it.
+
+**Request body:**
+
+<ParamField body="username" type="string" required>
+  The unique username of the account. Case-sensitive.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The account password. Verified against the BCrypt hash stored in the database.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl -s -X POST http://localhost:5052/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "admin",
+    "password": "Admin123!"
+  }'
+```
+
+```json Request Body
+{
+  "username": "admin",
+  "password": "Admin123!"
+}
+```
+
+</CodeGroup>
+
+**Response — 200 OK:**
+
+<ResponseField name="user" type="object">
+  The authenticated user's profile.
+  <Expandable title="user fields">
+    <ResponseField name="user.id" type="integer">
+      The database-assigned user ID, embedded in the JWT as the `nameidentifier` claim.
+    </ResponseField>
+    <ResponseField name="user.username" type="string">
+      The account's unique username.
+    </ResponseField>
+    <ResponseField name="user.role" type="string">
+      The user's role — either `Admin` or any custom role assigned at registration.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  A signed HS256 JWT. Pass this value in the `Authorization: Bearer` header on every protected request. Valid for the number of days configured in `JwtSettings.ExpiryInDays` (default: 7 days).
+</ResponseField>
+
+```json
+{
+  "user": {
+    "id": 1,
+    "username": "admin",
+    "role": "Admin"
+  },
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1laWRlbnRpZmllciI6IjEiLCJ1bmlxdWVfbmFtZSI6ImFkbWluIiwicm9sZSI6IkFkbWluIiwiZW1haWwiOiJhZG1pbkByZXN0YXVyYW50LmNvbSIsIm5iZiI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwNjA0ODAwLCJpc3MiOiJSZXN0YXVyYW50ZUFQSQ..."
+}
+```
+
+---
+
+### POST /api/auth/register
+
+Creates a new user account. This endpoint is public — no existing token is required, allowing self-registration flows or admin-driven account creation.
+
+**Request body:**
+
+<ParamField body="username" type="string" required>
+  Desired username. Must be unique across all accounts.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Plain-text password. BCrypt-hashed before storage — never persisted in plain text.
+</ParamField>
+
+<ParamField body="fullName" type="string" required>
+  The user's display name (e.g., `"Jane Smith"`).
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address. Must be unique across all accounts.
+</ParamField>
+
+<ParamField body="role" type="string" required>
+  The role to assign to the new account. Use `"Admin"` to grant administrative privileges, or any other string for a standard authenticated user.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl -s -X POST http://localhost:5052/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "janesmith",
+    "password": "SecurePass99!",
+    "fullName": "Jane Smith",
+    "email": "jane@restaurant.com",
+    "role": "Staff"
+  }'
+```
+
+```json Request Body
+{
+  "username": "janesmith",
+  "password": "SecurePass99!",
+  "fullName": "Jane Smith",
+  "email": "jane@restaurant.com",
+  "role": "Staff"
+}
+```
+
+</CodeGroup>
+
+**Response — 200 OK:**
+
+<ResponseField name="id" type="integer">
+  The newly created user's database ID.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The registered username.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The role assigned to the new account.
+</ResponseField>
+
+```json
+{
+  "id": 2,
+  "username": "janesmith",
+  "role": "Staff"
+}
+```
+
+**Error — 400 Bad Request** (username or email already taken):
+
+```json
+{
+  "message": "Username or Email already exists."
+}
+```
+
+---
+
+## Passing the Token
+
+Every protected endpoint requires the JWT in the HTTP `Authorization` header using the **Bearer** scheme:
+
+```
+Authorization: Bearer <your-token-here>
+```
+
+**cURL example:**
+
+```bash
+curl -s http://localhost:5052/api/reservations \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+Omitting the header — or sending an expired or tampered token — returns **401 Unauthorized**:
+
+```json
+{
+  "error": {
+    "code": "Unauthorized",
+    "message": "Authentication required."
+  }
+}
+```
+
+---
+
+## Token Expiry
+
+Tokens expire after the number of days set in `JwtSettings.ExpiryInDays` (default **7 days**). The expiry timestamp is embedded in the token's `exp` claim, and the API validates it on every request (`ValidateLifetime = true`).
+
+To change the expiry, update `appsettings.json`:
+
+```json
+{
+  "JwtSettings": {
+    "ExpiryInDays": 30
+  }
+}
+```
+
+When a token expires, clients must re-authenticate via `POST /api/auth/login` to obtain a new one. There is no refresh-token mechanism — simply re-login.
+
+---
+
+## Role-Based Access Control
+
+The JWT `role` claim drives access control throughout the API. Two tiers exist:
+
+<Note>
+  The **`Admin`** role is required for all write operations (POST, PUT, DELETE) on tables, zones, and turns. Requests made with a non-Admin token to these endpoints return **403 Forbidden**.
+
+  Specifically gated endpoints include:
+  - `POST /api/tables`, `PUT /api/tables/{id}`, `DELETE /api/tables/{id}`
+  - `POST /api/zones`, `PUT /api/zones/{id}`, `DELETE /api/zones/{id}`
+  - `POST /api/turns`, `PUT /api/turns/{id}`, `DELETE /api/turns/{id}`
+</Note>
+
+| Role | Access Level |
+|---|---|
+| **`Admin`** | Full access — including create/update/delete on tables, zones, and turns |
+| **Any authenticated user** | Access to reservations, clients, statuses, table locks, waiting list, and dashboard |
+| **Unauthenticated** | Read-only access to public endpoints: `GET /api/tables/layout`, `GET /api/tables`, `GET /api/zones`, `GET /api/turns` |
+
+---
+
+## GET /api/auth/me
+
+Returns the profile of the currently authenticated user, decoded directly from the JWT claims in the incoming request. Useful for bootstrapping a UI session after page load.
+
+```bash
+curl -s http://localhost:5052/api/auth/me \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Response — 200 OK:**
+
+<ResponseField name="id" type="integer">
+  The user ID from the `nameidentifier` claim.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  The username from the `unique_name` claim.
+</ResponseField>
+
+<ResponseField name="role" type="string">
+  The role from the `role` claim.
+</ResponseField>
+
+```json
+{
+  "id": 1,
+  "username": "admin",
+  "role": "Admin"
+}
+```
+
+---
+
+## POST /api/auth/logout
+
+<Warning>
+  Logout is **stateless**. Because JWTs are self-contained and the API stores no server-side session, this endpoint simply returns an acknowledgment message — it does **not** invalidate the token. The token remains cryptographically valid until its `exp` claim is reached.
+
+  To enforce logout on the client side, delete the stored token from local storage, cookies, or memory immediately after calling this endpoint. For stricter invalidation, implement a server-side token blocklist backed by a cache such as Redis.
+</Warning>
+
+```bash
+curl -s -X POST http://localhost:5052/api/auth/logout \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Response — 200 OK:**
+
+```json
+{
+  "message": "Logged out successfully."
+}
+```
+
+---
+
+## CORS Configuration
+
+The API ships with a named CORS policy (`AllowFrontend`) that permits credentialed cross-origin requests from the following origins:
+
+| Origin | Typical Use |
+|---|---|
+| `http://localhost:5173` | Vite / React development server |
+| `http://localhost:3000` | Create React App / Next.js development server |
+
+All HTTP methods and headers are permitted. `AllowCredentials()` is enabled, which allows the browser to include cookies alongside `Authorization` headers — relevant if you add cookie-based token delivery in a future iteration.
+
+To add production origins, update the CORS policy in `Program.cs`:
+
+```csharp
+policy.WithOrigins(
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "https://your-production-domain.com"
+)
+.AllowAnyHeader()
+.AllowAnyMethod()
+.AllowCredentials();
+```

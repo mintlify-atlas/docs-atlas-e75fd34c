@@ -1,0 +1,243 @@
+---
+title: "Turns API — Service Window Configuration"
+sidebarTitle: "Turns"
+description: "Manage restaurant service turns that define the valid time windows for reservations. Read endpoints are public; create, update, and delete require Admin."
+---
+
+Turns define the named time windows during which the restaurant accepts reservations. Each reservation is automatically matched to the turn whose `startTime`–`endTime` window contains the reservation's `reservationTime`. The system ships with one seed turn — **General Turn** (08:00–23:00, active) — which covers the full restaurant day. Read endpoints are public; creating, modifying, or deleting turns requires the `Admin` role.
+
+<Note>
+  A reservation will fail to be created if its `reservationTime` does not fall within any active turn's window. Always ensure at least one active turn covers your operating hours.
+</Note>
+
+## GET /api/turns
+
+Returns all turns in the database.
+
+**Authentication:** None.
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented turn ID.</ResponseField>
+<ResponseField name="name" type="string">Display name for the turn (e.g. `"General Turn"`, `"Lunch"`, `"Dinner"`).</ResponseField>
+<ResponseField name="startTime" type="string">Start of the service window in `HH:mm:ss` format.</ResponseField>
+<ResponseField name="endTime" type="string">End of the service window in `HH:mm:ss` format.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/turns
+```
+
+```json 200 OK
+[
+  {
+    "id": 1,
+    "name": "General Turn",
+    "startTime": "08:00:00",
+    "endTime": "23:00:00"
+  }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of turn objects (may be empty). |
+
+---
+
+## GET /api/turns/{id}
+
+Retrieves a single turn by its numeric ID.
+
+**Authentication:** None.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The turn's unique numeric ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Turn ID.</ResponseField>
+<ResponseField name="name" type="string">Turn name.</ResponseField>
+<ResponseField name="startTime" type="string">Start time in `HH:mm:ss` format.</ResponseField>
+<ResponseField name="endTime" type="string">End time in `HH:mm:ss` format.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/turns/1
+```
+
+```json 200 OK
+{
+  "id": 1,
+  "name": "General Turn",
+  "startTime": "08:00:00",
+  "endTime": "23:00:00"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Turn with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Turn object. |
+| `404` | No turn with the given ID. |
+
+---
+
+## POST /api/turns
+
+Creates a new service turn.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  Display name for the turn (e.g. `"Lunch"`, `"Dinner"`, `"Brunch"`).
+</ParamField>
+
+<ParamField body="startTime" type="string" required>
+  Start of the service window. Accepted format: `HH:mm:ss` or `HH:mm`. Example: `"12:00:00"`.
+</ParamField>
+
+<ParamField body="endTime" type="string" required>
+  End of the service window. Accepted format: `HH:mm:ss` or `HH:mm`. Example: `"16:00:00"`.
+</ParamField>
+
+### Response fields
+
+Returns the created `TurnDto` with its assigned `id`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/turns \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Dinner",
+    "startTime": "18:00:00",
+    "endTime": "23:00:00"
+  }'
+```
+
+```json 201 Created
+{
+  "id": 2,
+  "name": "Dinner",
+  "startTime": "18:00:00",
+  "endTime": "23:00:00"
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Turn created. `Location` header points to `/api/turns/{id}`. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Authenticated but not in the `Admin` role. |
+
+---
+
+## PUT /api/turns/{id}
+
+Replaces all fields on an existing turn.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the turn to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="name" type="string" required>Updated turn name.</ParamField>
+<ParamField body="startTime" type="string" required>Updated start time in `HH:mm:ss` format.</ParamField>
+<ParamField body="endTime" type="string" required>Updated end time in `HH:mm:ss` format.</ParamField>
+
+### Response fields
+
+Returns the updated `TurnDto`.
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/turns/2 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Evening Dinner",
+    "startTime": "19:00:00",
+    "endTime": "23:00:00"
+  }'
+```
+
+```json 200 OK
+{
+  "id": 2,
+  "name": "Evening Dinner",
+  "startTime": "19:00:00",
+  "endTime": "23:00:00"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Turn with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated turn object. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No turn with the given ID. |
+
+---
+
+## DELETE /api/turns/{id}
+
+Permanently removes a turn. Returns `204 No Content` on success.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the turn to delete.
+</ParamField>
+
+<Warning>
+  Deleting a turn that is referenced by existing reservations will orphan those `turnId` foreign keys. Ensure no future reservations are using this turn before deleting.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/turns/2 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Turn with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Turn deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No turn with the given ID. |

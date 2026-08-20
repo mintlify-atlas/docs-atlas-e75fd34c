@@ -1,0 +1,125 @@
+---
+title: "Restaurant API: Reservation Management Overview"
+sidebarTitle: "Introduction"
+description: "Discover how the Restaurant API streamlines table management, reservations, waiting lists, and real-time dashboards for any restaurant operation."
+---
+
+The Restaurant API is a production-ready REST API that centralises every moving part of restaurant reservation management into a single, consistent HTTP interface. Built on **ASP.NET Core 10** and **Entity Framework Core 10** with a **SQL Server** backend, it handles the full lifecycle of a reservation — from the moment a guest requests a table through to seating, completion, or cancellation — while giving staff real-time visibility into the dining room floor. Whether you're building a front-of-house tablet app, a customer-facing booking widget, or an internal operations dashboard, the Restaurant API provides a stable, secure foundation you can connect to immediately.
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| **Runtime** | .NET 10 |
+| **Web framework** | ASP.NET Core 10 |
+| **ORM** | Entity Framework Core 10 |
+| **Database** | SQL Server |
+| **Authentication** | JWT Bearer (`Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.8) |
+| **Password hashing** | BCrypt.Net-Next 4.2.0 |
+| **Token library** | `System.IdentityModel.Tokens.Jwt` 8.19.1 |
+
+## Key Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Table Layout & Zones" icon="map">
+    Model your dining room as zones (Terrace, VIP, Indoor, Outdoor) each containing tables with capacity and real-time status — `Libre`, `Ocupada`, `Reservada`, or `Bloqueada`.
+  </Card>
+  <Card title="Reservation Management" icon="calendar">
+    Create, update, and cancel reservations with conflict detection. Track status transitions from Pending → Confirmed → Completed or Cancelled.
+  </Card>
+  <Card title="Waiting List" icon="list">
+    Add walk-in guests to a waiting list and promote them directly to a reservation with a single endpoint when a table becomes available.
+  </Card>
+  <Card title="Table Locks" icon="lock">
+    Block individual tables for a specific date and time range — useful for private events, maintenance, or staff meals — without touching the reservation system.
+  </Card>
+  <Card title="Real-Time Dashboard" icon="chart-bar">
+    `GET /api/dashboard` returns live metrics for the entire restaurant: occupancy rates, today's reservations, waiting list depth, and more.
+  </Card>
+  <Card title="Role-Based Access Control" icon="shield">
+    JWT claims carry a `Role` field. The `Admin` role gates write operations on tables, zones, and turns; all authenticated users access the remaining protected endpoints.
+  </Card>
+</CardGroup>
+
+## Architecture Overview
+
+The API follows a clean three-layer architecture that keeps business logic isolated and testable:
+
+```
+HTTP Request
+    │
+    ▼
+┌─────────────────────┐
+│     Controllers      │  Route matching, model binding, HTTP status codes
+│  (api/auth, tables…) │
+└────────┬────────────┘
+         │ calls
+         ▼
+┌─────────────────────┐
+│      Services        │  Business rules, validation, JWT generation
+│  (AuthService, …)    │
+└────────┬────────────┘
+         │ queries / commands
+         ▼
+┌─────────────────────┐
+│   EF Core DbContext  │  LINQ-to-SQL, migrations, change tracking
+│   (MyAppDbContext)   │
+└────────┬────────────┘
+         │
+         ▼
+┌─────────────────────┐
+│      SQL Server      │  TheRestaurant_DB
+└─────────────────────┘
+```
+
+A global exception-handling middleware converts known exception types (`KeyNotFoundException` → 404, `UnauthorizedAccessException` → 401, `InvalidOperationException` → 400) into a consistent JSON error envelope before they ever reach the client:
+
+```json
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "Description of the problem"
+  }
+}
+```
+
+## Base URL
+
+All endpoints are served from:
+
+```
+http://localhost:5052
+```
+
+This is configured in `Properties/launchSettings.json` and can be changed to match your environment. When deploying to a server, update the `applicationUrl` field and configure HTTPS termination at the reverse proxy level.
+
+## CORS
+
+The API ships with a pre-configured CORS policy (`AllowFrontend`) that permits requests with credentials from:
+
+- `http://localhost:5173` (Vite / React dev server)
+- `http://localhost:3000` (Create React App / Next.js dev server)
+
+All HTTP methods and headers are allowed. Update `Program.cs` to add production origins before deploying.
+
+## Data Model at a Glance
+
+The core entities and their relationships are:
+
+- **Zone** → has many **Tables**
+- **Table** → has many **Reservations**, **TableLocks**
+- **Client** → has many **Reservations**, **WaitingListEntries**
+- **Reservation** → belongs to Client, Table, Status, Turn
+- **WaitingListEntry** → belongs to Client; can be promoted to a Reservation
+- **User** → standalone; carries a `Role` claim for RBAC
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get the API running locally and make your first authenticated request in under five minutes.
+  </Card>
+  <Card title="Authentication" icon="key" href="/authentication">
+    Learn how JWT Bearer tokens work, how to register users, and how role-based access is enforced.
+  </Card>
+</CardGroup>

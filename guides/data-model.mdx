@@ -1,0 +1,308 @@
+---
+title: "Restaurant API Data Model and Entity Reference Guide"
+sidebarTitle: "Data Model"
+description: "Explore all eight Restaurant API entities — clients, tables, zones, turns, statuses, reservations, table locks, and waiting list entries — with ER diagram."
+---
+
+The Restaurant API is built around eight closely linked entities that together represent every aspect of table management and guest flow. A **Client** owns reservations and waiting-list entries. **Zones** group **Tables** spatially. A **Turn** defines the operating window during which reservations are valid. A **Status** tracks where a reservation sits in its lifecycle. **TableLocks** allow staff to block a table for maintenance or events. **WaitingListEntry** captures guests who need a table but could not be immediately seated. Finally, **User** represents staff accounts that authenticate with JWT. Understanding how these eight entities fit together is the foundation for working with every API endpoint.
+
+## ER Diagram
+
+```mermaid
+erDiagram
+    Client ||--o{ Reservation : "1:N"
+    Client ||--o{ WaitingListEntry : "1:N"
+    Table ||--o{ Reservation : "1:N"
+    Table ||--o{ TableLock : "1:N"
+    Zone ||--o{ Table : "1:N"
+    Status ||--o{ Reservation : "1:N"
+    Turn ||--o{ Reservation : "1:N"
+
+    Client {
+        int Id PK
+        string FirstName
+        string LastName
+        string PhoneNumber
+        string IdCard UK
+    }
+
+    Reservation {
+        int Id PK
+        DateOnly Date
+        TimeOnly StartTime
+        TimeOnly EndTime
+        int GuestCount
+        DateTime CreatedAt
+        int ClientId FK
+        int TableId FK
+        int StatusId FK
+        int TurnId FK
+    }
+
+    Table {
+        int Id PK
+        string TableNumber
+        int Capacity
+        int ZoneId FK
+    }
+
+    Zone {
+        int Id PK
+        string Name
+        bool IsAvailable
+    }
+
+    Status {
+        int Id PK
+        string Name
+    }
+
+    Turn {
+        int Id PK
+        string Name
+        TimeOnly StartTime
+        TimeOnly EndTime
+        bool IsActive
+    }
+
+    TableLock {
+        int Id PK
+        DateOnly Date
+        TimeOnly StartTime
+        TimeOnly EndTime
+        string Reason
+        int TableId FK
+    }
+
+    WaitingListEntry {
+        int Id PK
+        DateOnly Date
+        TimeOnly StartTime
+        TimeOnly EndTime
+        int PartySize
+        string Status
+        string PreferredZone
+        int ClientId FK
+    }
+
+    User {
+        int Id PK
+        string Username UK
+        string FullName
+        string Email UK
+        string PasswordHash
+        string Role
+    }
+```
+
+## Relationship Summary
+
+| Parent | Child | Cardinality | Notes |
+|--------|-------|-------------|-------|
+| **Client** | Reservation | 1 : N | A client may hold many reservations across dates |
+| **Client** | WaitingListEntry | 1 : N | A client may appear in the waiting list multiple times |
+| **Zone** | Table | 1 : N | Every table belongs to exactly one zone |
+| **Table** | Reservation | 1 : N | A table accumulates reservations over time |
+| **Table** | TableLock | 1 : N | Multiple date-specific locks may exist per table |
+| **Status** | Reservation | 1 : N | One status value is shared across many reservations |
+| **Turn** | Reservation | 1 : N | All reservations that fall within a turn reference it |
+
+All foreign key relationships use `DeleteBehavior.Restrict`, so you must clear dependent records before removing a parent entity.
+
+---
+
+## Entity Field Reference
+
+<AccordionGroup>
+
+<Accordion title="Client">
+
+Represents a restaurant guest. `IdCard` carries a unique database index.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique client identifier |
+| `FirstName` | `string` | Required | Guest's given name |
+| `LastName` | `string` | Required | Guest's family name |
+| `PhoneNumber` | `string` | Required | Contact phone number |
+| `IdCard` | `string` | Required, **Unique** | National identity card number |
+
+**Navigation properties:** `Reservations` (collection), `WaitingListEntries` (collection)
+
+**Seed data:** Juan Jimenez, Maria Lopez, Carlos Fernandez
+
+</Accordion>
+
+<Accordion title="Zone">
+
+A physical or logical area of the restaurant (e.g. Terrace, VIP, Indoor, Outdoor). Tables are assigned to zones. When `IsAvailable` is `false`, the zone is inactive and its tables cannot be reserved.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique zone identifier |
+| `Name` | `string` | Required | Display name for the zone |
+| `IsAvailable` | `bool` | Required | Whether the zone is currently open |
+
+**Navigation properties:** `Tables` (collection)
+
+**Seed data:** Terrace, VIP, Indoor, Outdoor (all `IsAvailable: true`)
+
+</Accordion>
+
+<Accordion title="Table">
+
+An individual dining table that can be reserved. Belongs to exactly one `Zone`. The API computes a real-time status (`Libre`, `Ocupada`, `Reservada`, `Bloqueada`) when returning table data — this is not a stored field.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique table identifier |
+| `TableNumber` | `string` | Required | Human-readable label (e.g. `"T1"`) |
+| `Capacity` | `int` | Required | Maximum number of guests |
+| `ZoneId` | `int` | FK → Zone | The zone this table belongs to |
+
+**Navigation properties:** `Zone`, `Reservations` (collection), `TableLocks` (collection)
+
+**Seed data:** T1 (Terrace, cap 2), T2 (Terrace, cap 4), T3 (VIP, cap 6), T4 (Indoor, cap 8)
+
+</Accordion>
+
+<Accordion title="Turn">
+
+A named service window (e.g. "General Turn" 08:00–23:00). A reservation's start/end time must fall entirely within an active turn. Setting `IsActive` to `false` prevents any new reservations from being created against that turn.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique turn identifier |
+| `Name` | `string` | Required | Human-readable name |
+| `StartTime` | `TimeOnly` | Required | When the turn opens |
+| `EndTime` | `TimeOnly` | Required | When the turn closes |
+| `IsActive` | `bool` | Required | Whether the turn accepts reservations |
+
+**Navigation properties:** `Reservations` (collection)
+
+**Seed data:** General Turn, 08:00–23:00, active
+
+</Accordion>
+
+<Accordion title="Status">
+
+Defines the lifecycle stage of a `Reservation`. The four statuses are seeded at startup and are referenced by integer ID throughout the API.
+
+| Id | DB Name | Display Name (DTO) | Meaning |
+|----|---------|-------------------|---------|
+| 1 | `Active` | Confirmada | Confirmed — table is locked in |
+| 2 | `Pending` | Pendiente | Awaiting confirmation |
+| 3 | `Completed` | Completada | Service finished |
+| 4 | `Cancelled` | Cancelada | Reservation cancelled |
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique status identifier |
+| `Name` | `string` | Required | Internal English name (Active, Pending, Completed, Cancelled) |
+
+**Navigation properties:** `Reservations` (collection)
+
+</Accordion>
+
+<Accordion title="Reservation">
+
+The central transactional entity. Links a `Client` to a `Table` at a specific date and time window, and tracks which `Turn` and `Status` apply. `EndTime` is computed automatically as `StartTime + 1 hour` when creating a reservation via the API.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique reservation identifier |
+| `Date` | `DateOnly` | Required | Reservation date (`yyyy-MM-dd`) |
+| `StartTime` | `TimeOnly` | Required | Reservation start time |
+| `EndTime` | `TimeOnly` | Required | Reservation end time (start + 1 h) |
+| `GuestCount` | `int` | Required, ≥1, ≤ table capacity | Number of guests |
+| `CreatedAt` | `DateTime` | Auto-set to UTC now | Timestamp when record was created |
+| `ClientId` | `int` | FK → Client | Owning client |
+| `TableId` | `int` | FK → Table | Reserved table |
+| `StatusId` | `int` | FK → Status | Current lifecycle status |
+| `TurnId` | `int` | FK → Turn | Service turn this reservation falls in |
+
+**Navigation properties:** `Client`, `Table`, `Status`, `Turn`
+
+</Accordion>
+
+<Accordion title="TableLock">
+
+Blocks a table for a specific date/time window for operational reasons (maintenance, private events, cleaning, etc.). When a `TableLock` overlaps a requested reservation window, the system auto-adds the guest to the waiting list and rejects the reservation.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique lock identifier |
+| `Date` | `DateOnly` | Required | The date of the lock |
+| `StartTime` | `TimeOnly` | Required | Lock start time |
+| `EndTime` | `TimeOnly` | Required | Lock end time |
+| `Reason` | `string` | Required | Human-readable reason for the lock |
+| `TableId` | `int` | FK → Table | The table being locked |
+
+**Navigation properties:** `Table`
+
+</Accordion>
+
+<Accordion title="WaitingListEntry">
+
+Captures a guest who is waiting for a table, either because they walked in or because their reservation attempt was rejected due to a conflict. The `Status` string field transitions through `Waiting → Assigned → Cancelled`. When promoted, a full `Reservation` record is created from this entry.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique entry identifier |
+| `Date` | `DateOnly` | Required | Requested date |
+| `StartTime` | `TimeOnly` | Required | Requested start time |
+| `EndTime` | `TimeOnly` | Required | Requested end time |
+| `PartySize` | `int` | Required | Number of guests in the party |
+| `Status` | `string` | Required | Internal value: `Waiting`, `Assigned`, `Cancelled` |
+| `PreferredZone` | `string?` | Optional | Guest's preferred zone name |
+| `ClientId` | `int` | FK → Client | The waiting client |
+
+**Navigation properties:** `Client`
+
+</Accordion>
+
+<Accordion title="User">
+
+Represents a staff or admin account used for authentication. Passwords are stored as BCrypt hashes — never in plain text. `Username` and `Email` each carry a unique database index. The default seeded admin account uses the `Admin` role.
+
+| Field | Type | Constraints | Description |
+|-------|------|-------------|-------------|
+| `Id` | `int` | PK, auto-increment | Unique user identifier |
+| `Username` | `string` | Required, **Unique** | Login handle |
+| `FullName` | `string` | Required | Display name |
+| `Email` | `string` | Required, **Unique** | Email address |
+| `PasswordHash` | `string` | Required | BCrypt-hashed password |
+| `Role` | `string` | Required | `Admin` or other role string |
+
+**Seed data:** username `admin`, password `Admin123!`, role `Admin`
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Seed Data Reference
+
+The following records are created automatically on first startup:
+
+<CardGroup cols={2}>
+  <Card title="Clients" icon="users">
+    - Juan Jimenez (IdCard: 504580546)
+    - Maria Lopez (IdCard: 504580547)
+    - Carlos Fernandez (IdCard: 504580548)
+  </Card>
+  <Card title="Zones" icon="map">
+    Terrace · VIP · Indoor · Outdoor — all active
+  </Card>
+  <Card title="Tables" icon="utensils">
+    T1 Terrace/2 · T2 Terrace/4 · T3 VIP/6 · T4 Indoor/8
+  </Card>
+  <Card title="Turn & Admin" icon="clock">
+    General Turn 08:00–23:00 · admin / Admin123! (Admin role)
+  </Card>
+</CardGroup>
+
+<Note>
+  Statuses (Active, Pending, Completed, Cancelled) are seeded via EF Core `HasData` in `MyAppDbContext.OnModelCreating`, not through `SeedData.Initialize`. They are always present after the first migration.
+</Note>

@@ -1,0 +1,217 @@
+---
+title: "Zones API — Restaurant Seating Area Management"
+sidebarTitle: "Zones"
+description: "List, create, update, and delete restaurant seating zones. Zones group tables into named areas like Terrace, VIP, Indoor, and Outdoor."
+---
+
+Zones are named seating areas that group related tables together — for example, a sheltered indoor dining room, a rooftop terrace, or an exclusive VIP section. Every table is assigned to exactly one zone. The four seed zones created on startup are **Terrace**, **VIP**, **Indoor**, and **Outdoor**. Read operations are open to all callers; creating, modifying, or removing zones requires the `Admin` role.
+
+<Note>
+  Deleting a zone that still contains tables will fail if those tables have referential constraints. Remove or reassign the tables first.
+</Note>
+
+## GET /api/zones
+
+Returns all zones in the database.
+
+**Authentication:** None.
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-incremented zone ID.</ResponseField>
+<ResponseField name="name" type="string">Display name for the zone (e.g. `"Terrace"`, `"VIP"`).</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/zones
+```
+
+```json 200 OK
+[
+  { "id": 1, "name": "Terrace" },
+  { "id": 2, "name": "VIP" },
+  { "id": 3, "name": "Indoor" },
+  { "id": 4, "name": "Outdoor" }
+]
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Array of zone objects (may be empty). |
+
+---
+
+## GET /api/zones/{id}
+
+Retrieves a single zone by its numeric ID.
+
+**Authentication:** None.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  The zone's unique numeric ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Zone ID.</ResponseField>
+<ResponseField name="name" type="string">Zone name.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X GET http://localhost:5052/api/zones/2
+```
+
+```json 200 OK
+{
+  "id": 2,
+  "name": "VIP"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Zone with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Zone object. |
+| `404` | No zone with the given ID. |
+
+---
+
+## POST /api/zones
+
+Creates a new seating zone.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  Display name for the new zone. Should be descriptive and unique by convention (e.g. `"Garden Patio"`).
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Auto-assigned ID for the new zone.</ResponseField>
+<ResponseField name="name" type="string">The name provided in the request.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:5052/api/zones \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Garden Patio" }'
+```
+
+```json 201 Created
+{
+  "id": 5,
+  "name": "Garden Patio"
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `201` | Zone created. `Location` header points to `/api/zones/{id}`. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Authenticated but not in the `Admin` role. |
+
+---
+
+## PUT /api/zones/{id}
+
+Updates the name of an existing zone.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the zone to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="name" type="string" required>
+  New display name for the zone.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="integer">Zone ID (unchanged).</ResponseField>
+<ResponseField name="name" type="string">Updated zone name.</ResponseField>
+
+<CodeGroup>
+```bash cURL
+curl -X PUT http://localhost:5052/api/zones/5 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Courtyard" }'
+```
+
+```json 200 OK
+{
+  "id": 5,
+  "name": "Courtyard"
+}
+```
+
+```json 404 Not Found
+{
+  "message": "Zone with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `200` | Updated zone object. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No zone with the given ID. |
+
+---
+
+## DELETE /api/zones/{id}
+
+Permanently removes a zone. Returns `204 No Content` on success.
+
+**Authentication:** Bearer token — `Admin` role required.
+
+### Path parameters
+
+<ParamField path="id" type="integer" required>
+  ID of the zone to delete.
+</ParamField>
+
+<Warning>
+  You cannot delete a zone that has tables assigned to it. Move or delete the zone's tables before calling this endpoint.
+</Warning>
+
+<CodeGroup>
+```bash cURL
+curl -X DELETE http://localhost:5052/api/zones/5 \
+  -H "Authorization: Bearer <token>"
+```
+
+```json 404 Not Found
+{
+  "message": "Zone with ID 99 not found."
+}
+```
+</CodeGroup>
+
+| Code | Meaning |
+|------|---------|
+| `204` | Zone deleted. No response body. |
+| `401` | Missing or invalid Bearer token. |
+| `403` | Not `Admin` role. |
+| `404` | No zone with the given ID. |

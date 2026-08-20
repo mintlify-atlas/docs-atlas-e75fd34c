@@ -1,0 +1,95 @@
+---
+title: "Login — Authenticate and Receive JWT Token"
+sidebarTitle: "Login"
+description: "Authenticate with username and password to receive a signed JWT Bearer token used for all protected Restaurant API endpoints."
+---
+
+The login endpoint validates a username and password pair against the database, verifies the stored BCrypt hash, and — on success — returns a signed JWT valid for seven days alongside a compact user record. Every subsequent call to a protected endpoint must present this token in the `Authorization` header. Both the username lookup and the password mismatch path return an identical error message to prevent user enumeration.
+
+## Endpoint
+
+```
+POST /api/auth/login
+```
+
+**Authentication required:** No
+
+**Content-Type:** `application/json`
+
+## Request Body
+
+<ParamField body="username" type="string" required>
+  The unique username of the account to authenticate. Case-sensitive. The seeded administrator account uses `admin`.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The plain-text password for the account. The service verifies it against the BCrypt hash stored in the database. The seeded administrator password is `Admin123!`.
+</ParamField>
+
+## Response
+
+A `200 OK` response returns an `AuthResponseDto` object containing a nested user record and the raw JWT string.
+
+<ResponseField name="user" type="object">
+  A compact representation of the authenticated user.
+
+  <Expandable title="user fields">
+    <ResponseField name="user.id" type="integer">
+      The database primary key of the user record.
+    </ResponseField>
+    <ResponseField name="user.username" type="string">
+      The unique username of the authenticated user.
+    </ResponseField>
+    <ResponseField name="user.role" type="string">
+      The role assigned to the user, e.g. `"Admin"` or `"User"`. This value is embedded as a claim in the returned token and governs access to Admin-only endpoints.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="token" type="string">
+  A signed JWT Bearer token. Include this value in the `Authorization: Bearer <token>` header for all authenticated requests. The token expires **7 days** after issuance and is signed with HMAC-SHA256.
+</ResponseField>
+
+## Examples
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url http://localhost:5052/api/auth/login \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "username": "admin",
+    "password": "Admin123!"
+  }'
+```
+
+```json Request Body
+{
+  "username": "admin",
+  "password": "Admin123!"
+}
+```
+
+```json Success Response (200)
+{
+  "user": {
+    "id": 1,
+    "username": "admin",
+    "role": "Admin"
+  },
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuYW1laWQiOiIxIiwidW5pcXVlX25hbWUiOiJhZG1pbiIsInJvbGUiOiJBZG1pbiIsImVtYWlsIjoiYWRtaW5AZXhhbXBsZS5jb20iLCJuYmYiOjE3MDAwMDAwMDAsImV4cCI6MTcwMDYwNDgwMCwiaXNzIjoiUmVzdGF1cmFudGVBUEkiLCJhdWQiOiJSZXN0YXVyYW50ZUFwcCJ9.signature"
+}
+```
+
+</CodeGroup>
+
+## Error Responses
+
+| Status | Condition | Response Body |
+|---|---|---|
+| `400 Bad Request` | Username does not exist **or** password is incorrect | `{ "error": { "code": "BadRequest", "message": "Invalid username or password." } }` |
+
+<Note>
+  Both a missing user and a wrong password produce the same `"Invalid username or password."` message. This is intentional — it prevents an attacker from enumerating valid usernames by observing different error responses.
+</Note>

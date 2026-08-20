@@ -1,0 +1,216 @@
+---
+title: "Waiting List Management for Walk-In Restaurant Guests"
+sidebarTitle: "Waiting List"
+description: "Add walk-in guests to the waiting list, track their status from Waiting to Assigned, and promote them to a full reservation when a table becomes free."
+---
+
+The waiting list is the Restaurant API's solution for guests who arrive without a reservation or whose booking attempt failed due to a conflict. Instead of turning them away, the system creates a `WaitingListEntry` that captures their party details and preferred zone. Staff monitor the list in real time, and as soon as a suitable table opens up, a single endpoint promotes the entry into a confirmed `Reservation` — no manual data re-entry required. Entries transition through three statuses: **EnEspera** (waiting), **Asignado** (assigned to a table), and **Cancelado** (left or cancelled).
+
+## Waiting List Status Values
+
+| API Value (DTO) | DB Value | Meaning |
+|-----------------|----------|---------|
+| `EnEspera` | `Waiting` | Guest is currently in the queue |
+| `Asignado` | `Assigned` | Guest has been assigned a table (promote endpoint used) |
+| `Cancelado` | `Cancelled` | Entry was cancelled — guest left or request withdrawn |
+
+<Note>
+  The `PATCH /api/waitinglist/{id}/status` endpoint accepts the **DTO values** (`EnEspera`, `Asignado`, `Cancelado`), not the internal DB values. Sending `Waiting` directly will return a `400` validation error.
+</Note>
+
+---
+
+## WaitingListDto Fields
+
+<ResponseField name="id" type="integer">
+  Unique identifier for the waiting list entry.
+</ResponseField>
+
+<ResponseField name="date" type="DateOnly">
+  The date the guest wants to be seated (e.g. `2025-08-15`).
+</ResponseField>
+
+<ResponseField name="startTime" type="TimeOnly">
+  Requested start time (e.g. `19:00:00`).
+</ResponseField>
+
+<ResponseField name="endTime" type="TimeOnly">
+  Requested end time (e.g. `20:00:00`).
+</ResponseField>
+
+<ResponseField name="partySize" type="integer">
+  Number of guests in the waiting party.
+</ResponseField>
+
+<ResponseField name="clientId" type="integer">
+  Foreign key referencing the `Client` record.
+</ResponseField>
+
+<ResponseField name="clientName" type="string">
+  Full name of the client, formatted as `FirstName LastName`.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Current status in DTO form: `EnEspera`, `Asignado`, or `Cancelado`.
+</ResponseField>
+
+<ResponseField name="arrivedAt" type="string">
+  ISO 8601-style arrival timestamp, formatted as `yyyy-MM-ddTHH:mm:ss`.
+</ResponseField>
+
+<ResponseField name="preferredZone" type="string | null">
+  Optional zone preference expressed by the guest (e.g. `"Terrace"`). May be `null`.
+</ResponseField>
+
+---
+
+## End-to-End Workflow
+
+<Steps>
+
+  <Step title="Add the guest to the waiting list">
+    Call `POST /api/waitinglist` with the client's details, desired time window, and optional zone preference. The entry is created with status `EnEspera` automatically — you do not need to set it in the request body.
+
+    ```bash
+    curl -X POST "http://localhost:5052/api/waitinglist" \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "clientId": 3,
+        "date": "2025-08-15",
+        "startTime": "19:00:00",
+        "endTime": "20:00:00",
+        "partySize": 3,
+        "preferredZone": "Terrace"
+      }'
+    ```
+
+    **Example response:**
+    ```json
+    {
+      "id": 5,
+      "date": "2025-08-15",
+      "startTime": "19:00:00",
+      "endTime": "20:00:00",
+      "partySize": 3,
+      "clientId": 3,
+      "clientName": "Carlos Fernandez",
+      "status": "EnEspera",
+      "arrivedAt": "2025-08-15T19:00:00",
+      "preferredZone": "Terrace"
+    }
+    ```
+  </Step>
+
+  <Step title="Monitor the waiting list">
+    Poll `GET /api/waitinglist` to see all current entries and their statuses. Filter by `status` on your client if you want to show only active (`EnEspera`) guests.
+
+    ```bash
+    curl "http://localhost:5052/api/waitinglist" \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Step>
+
+  <Step title="Identify an available table">
+    Use `GET /api/tables/available` with the entry's `date`, `startTime`, and `endTime` to find tables that match the party's window. Compare the returned `capacity` values against the entry's `partySize` to find a suitable match.
+
+    ```bash
+    curl "http://localhost:5052/api/tables/available?date=2025-08-15&startTime=19:00&endTime=20:00"
+    ```
+  </Step>
+
+  <Step title="Promote to a reservation">
+    Call `POST /api/waitinglist/{id}/promote/{tableId}` to convert the waiting list entry into a confirmed reservation. The service re-validates zone availability, turn coverage, and absence of conflicts before creating the `Reservation` record.
+
+    ```bash
+    curl -X POST "http://localhost:5052/api/waitinglist/5/promote/1" \
+      -H "Authorization: Bearer <token>"
+    ```
+
+    On success the endpoint returns `true` and the waiting list entry is **removed** from the database. The new reservation is created with `StatusId = 1` (Confirmada / Active).
+
+    <Note>
+      The promote endpoint requires both the waiting list entry ID **and** a target table ID. The table must pass all the same validation checks as a regular reservation: the zone must be active, the time window must fall within an open turn, and no conflicting reservation or lock may exist.
+    </Note>
+  </Step>
+
+  <Step title="Or cancel the entry">
+    If the guest leaves before a table is found, patch the status to `Cancelado`.
+
+    ```bash
+    curl -X PATCH "http://localhost:5052/api/waitinglist/5/status" \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{ "status": "Cancelado" }'
+    ```
+  </Step>
+
+</Steps>
+
+---
+
+## What Happens During Promotion
+
+When `POST /api/waitinglist/{id}/promote/{tableId}` is called, the `WaitingListService.PromoteToReservationAsync` method executes the following sequence:
+
+1. **Load the waiting list entry** — throws `404` if not found
+2. **Load the target table** — throws `404` if not found
+3. **Validate time window** — `startTime` must be before `endTime`
+4. **Check zone availability** — the table's zone must have `IsAvailable = true`
+5. **Check turn coverage** — the time window must fall within an active turn's hours
+6. **Check for table locks** — no overlapping `TableLock` on the same date
+7. **Check for existing reservations** — no overlapping active `Reservation` on the same date
+8. **Create the Reservation** — using entry's `ClientId`, `Date`, `StartTime`, `EndTime`, `PartySize` as `GuestCount`, `StatusId = 1` (Active), `TurnId = 1`
+9. **Delete the WaitingListEntry** — the entry is removed once promoted
+
+<Warning>
+  Promotion deletes the `WaitingListEntry` permanently. There is no undo. If promotion fails validation, the entry remains intact and the guest stays in the queue.
+</Warning>
+
+---
+
+## Automatic Waiting List Enrollment
+
+You do not always need to create a waiting list entry manually. When a `POST /api/reservations` request is rejected because the target table is **locked** or **already reserved**, the `ReservationService` automatically creates a `WaitingListEntry` with status `Waiting` using the same client, date, time, and guest count from the failed reservation request. The API then returns a `400` error explaining the conflict.
+
+---
+
+## Create Entry Request Fields
+
+<ParamField body="clientId" type="integer" required>
+  ID of the waiting client. Must exist in the `Clients` table.
+</ParamField>
+
+<ParamField body="date" type="DateOnly" required>
+  The date the guest wants to be seated. Example: `"2025-08-15"`
+</ParamField>
+
+<ParamField body="startTime" type="TimeOnly" required>
+  Requested start time in `HH:mm:ss` format. Example: `"19:00:00"`
+</ParamField>
+
+<ParamField body="endTime" type="TimeOnly" required>
+  Requested end time in `HH:mm:ss` format. Example: `"20:00:00"`
+</ParamField>
+
+<ParamField body="partySize" type="integer" required>
+  Number of guests in the party. Must be ≥ 1.
+</ParamField>
+
+<ParamField body="preferredZone" type="string">
+  Optional preferred zone name (e.g. `"Terrace"`). The system does not enforce this — it is informational for staff only.
+</ParamField>
+
+---
+
+## All Waiting List Endpoints
+
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| `GET` | `/api/waitinglist` | ✓ | List all entries |
+| `GET` | `/api/waitinglist/{id}` | ✓ | Get a single entry |
+| `POST` | `/api/waitinglist` | ✓ | Add a new entry |
+| `PUT` | `/api/waitinglist/{id}` | ✓ | Update entry details |
+| `PATCH` | `/api/waitinglist/{id}/status` | ✓ | Change status only |
+| `POST` | `/api/waitinglist/{id}/promote/{tableId}` | ✓ | Promote to reservation |
+| `DELETE` | `/api/waitinglist/{id}` | ✓ | Delete entry permanently |

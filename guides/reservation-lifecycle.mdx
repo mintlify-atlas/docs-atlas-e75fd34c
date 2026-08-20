@@ -1,0 +1,300 @@
+---
+title: "Reservation Lifecycle: From Availability to Completion"
+sidebarTitle: "Reservation Lifecycle"
+description: "Follow a reservation from availability check through creation, status transitions, updates, and deletion with full field references and curl examples."
+---
+
+Every booking in the Restaurant API moves through a well-defined lifecycle: you first confirm a slot is free, create the reservation in Pending status, optionally confirm or complete it, and finally either mark it completed or cancel it. The API enforces business rules at each transition — for example, new reservations are rejected if the table is locked or already reserved — and automatically rolls guests into the waiting list when a conflict is detected. This guide walks through every step with real endpoint examples, field documentation, and the status ID reference you'll need.
+
+## Reservation Status Reference
+
+The four statuses are seeded into the database at startup. Use their integer IDs when changing status via the API.
+
+| Status ID | DB Name | Display Name | Meaning |
+|-----------|---------|--------------|---------|
+| `1` | `Active` | **Confirmada** | Reservation is confirmed; table is locked in |
+| `2` | `Pending` | **Pendiente** | Awaiting staff or guest confirmation |
+| `3` | `Completed` | **Completada** | Service finished successfully |
+| `4` | `Cancelled` | **Cancelada** | Reservation was cancelled |
+
+<Note>
+  All new reservations are created with `StatusId = 2` (Pending) automatically. No explicit status field is required in the create request.
+</Note>
+
+---
+
+## Full Lifecycle
+
+<Steps>
+
+  <Step title="Check table availability">
+    Before booking, confirm the table is free during the desired window. The availability endpoints use overlap logic, so they catch any conflict precisely.
+
+    ```bash
+    # Option A — get all free tables for a time slot
+    curl "http://localhost:5052/api/tables/available?date=2025-08-15&startTime=19:00&endTime=20:00"
+
+    # Option B — check one specific table
+    curl "http://localhost:5052/api/tables/3/availability?date=2025-08-15&startTime=19:00&endTime=20:00"
+    ```
+
+    See [Table Statuses](/guides/table-statuses) for full details on the availability endpoints and their query parameters.
+  </Step>
+
+  <Step title="Create the reservation">
+    `POST /api/reservations` requires a valid JWT token. The service validates the client, table, zone, turn window, locks, and existing reservations before persisting. If a conflict is detected, the client is automatically placed on the waiting list and a `400` error is returned.
+
+    ```bash
+    curl -X POST "http://localhost:5052/api/reservations" \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "clientId": 1,
+        "tableId": 3,
+        "date": "2025-08-15",
+        "reservationTime": "19:00",
+        "guestCount": 4
+      }'
+    ```
+
+    The `endTime` is always calculated as `reservationTime + 1 hour`. All new reservations start with **StatusId 2 (Pending)**.
+  </Step>
+
+  <Step title="Confirm the reservation">
+    Update the status to `1` (Confirmada) once the reservation is verified by staff.
+
+    ```bash
+    curl -X PUT "http://localhost:5052/api/reservations/7/status/1" \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Step>
+
+  <Step title="Update reservation details">
+    If the guest needs to change the date, time, table, or party size, use `PUT /api/reservations/{id}`. The request body uses the same shape as the create request.
+
+    ```bash
+    curl -X PUT "http://localhost:5052/api/reservations/7" \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "clientId": 1,
+        "tableId": 3,
+        "date": "2025-08-15",
+        "reservationTime": "20:00",
+        "guestCount": 5
+      }'
+    ```
+  </Step>
+
+  <Step title="Complete or cancel the reservation">
+    Mark the reservation completed when the party has been served, or cancelled if the guest does not show.
+
+    ```bash
+    # Mark as completed (StatusId = 3)
+    curl -X PUT "http://localhost:5052/api/reservations/7/status/3" \
+      -H "Authorization: Bearer <token>"
+
+    # Cancel from any status (StatusId = 4)
+    curl -X PUT "http://localhost:5052/api/reservations/7/status/4" \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Step>
+
+  <Step title="Delete the reservation record">
+    Permanently removes the reservation from the database. Use this for test data or admin cleanup only; prefer cancellation for operational workflows.
+
+    ```bash
+    curl -X DELETE "http://localhost:5052/api/reservations/7" \
+      -H "Authorization: Bearer <token>"
+    ```
+  </Step>
+
+</Steps>
+
+---
+
+## Status Transition Flow
+
+```
+                ┌──────────┐
+        create  │          │
+    ───────────►│ Pending  │ (2)
+                │          │
+                └────┬─────┘
+                     │ confirm
+                     ▼
+                ┌──────────┐
+                │Confirmada│ (1)
+                │ (Active) │
+                └────┬─────┘
+                     │ service complete
+                     ▼
+                ┌──────────┐
+                │Completada│ (3)
+                └──────────┘
+
+    Any status ──────────────────► Cancelada (4)
+```
+
+<Warning>
+  The API does not enforce a strict one-way transition — `PUT /api/reservations/{id}/status/{statusId}` accepts any valid status ID from any current state. Design your front-end workflows to prevent illogical transitions such as moving a Completada reservation back to Pendiente.
+</Warning>
+
+---
+
+## Filter Endpoints
+
+| Endpoint | Description | Auth |
+|----------|-------------|------|
+| `GET /api/reservations` | All reservations | ✓ |
+| `GET /api/reservations/{id}` | Single reservation | ✓ |
+| `GET /api/reservations/date/{date}` | All reservations on a specific date | ✓ |
+| `GET /api/reservations/client/{clientId}` | All reservations for a client | ✓ |
+
+```bash
+# All reservations on 15 August 2025
+curl "http://localhost:5052/api/reservations/date/2025-08-15" \
+  -H "Authorization: Bearer <token>"
+
+# All reservations for client 1
+curl "http://localhost:5052/api/reservations/client/1" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Create Reservation Request Fields
+
+<ParamField body="clientId" type="integer" required>
+  ID of the client making the reservation. Must exist in the `Clients` table.
+</ParamField>
+
+<ParamField body="tableId" type="integer" required>
+  ID of the table to reserve. Must exist and belong to an active zone.
+</ParamField>
+
+<ParamField body="date" type="string" required>
+  Reservation date in `yyyy-MM-dd` format. Example: `"2025-08-15"`
+</ParamField>
+
+<ParamField body="reservationTime" type="string" required>
+  Start time in `HH:mm` 24-hour format. The end time is computed automatically as start + 1 hour. Example: `"19:00"`
+</ParamField>
+
+<ParamField body="guestCount" type="integer" required>
+  Number of guests. Must be ≥ 1 and must not exceed the table's `Capacity`.
+</ParamField>
+
+---
+
+## ReservationDto Response Fields
+
+The API returns `ReservationDto` objects on all read and write operations.
+
+<ResponseField name="id" type="integer">
+  Unique reservation identifier.
+</ResponseField>
+
+<ResponseField name="date" type="string">
+  Reservation date formatted as `yyyy-MM-dd`.
+</ResponseField>
+
+<ResponseField name="reservationTime" type="string">
+  Start time formatted as `HH:mm`.
+</ResponseField>
+
+<ResponseField name="guestCount" type="integer">
+  Number of guests in the party.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Localised display name: `Confirmada`, `Pendiente`, `Completada`, or `Cancelada`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO 8601 UTC timestamp when the reservation was created (e.g. `2025-08-01T14:32:00.000Z`).
+</ResponseField>
+
+<ResponseField name="clientId" type="integer">
+  Foreign key referencing the client.
+</ResponseField>
+
+<ResponseField name="clientName" type="string">
+  Formatted as `FirstName LastName` (denormalised for convenience).
+</ResponseField>
+
+<ResponseField name="tableId" type="integer">
+  Foreign key referencing the table.
+</ResponseField>
+
+<ResponseField name="tableNumber" type="string">
+  Human-readable table label (e.g. `"T3"`).
+</ResponseField>
+
+<ResponseField name="zoneName" type="string">
+  Name of the zone the table belongs to (e.g. `"VIP"`).
+</ResponseField>
+
+<ResponseField name="turnId" type="integer">
+  Foreign key referencing the service turn.
+</ResponseField>
+
+<ResponseField name="turnName" type="string">
+  Display name of the turn (e.g. `"General Turn"`).
+</ResponseField>
+
+---
+
+## Full Create Example with Response
+
+```bash
+curl -X POST "http://localhost:5052/api/reservations" \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "clientId": 2,
+    "tableId": 3,
+    "date": "2025-08-15",
+    "reservationTime": "19:00",
+    "guestCount": 4
+  }'
+```
+
+```json
+{
+  "id": 12,
+  "date": "2025-08-15",
+  "reservationTime": "19:00",
+  "guestCount": 4,
+  "status": "Pendiente",
+  "createdAt": "2025-08-01T14:32:00.0000000Z",
+  "clientId": 2,
+  "clientName": "Maria Lopez",
+  "tableId": 3,
+  "tableNumber": "3",
+  "zoneName": "VIP",
+  "turnId": 1,
+  "turnName": "General Turn"
+}
+```
+
+<Tip>
+  If the target table is locked or already reserved, the service automatically adds the client to the waiting list and returns a `400 InvalidOperationException`. Check the `message` field in the error response for the specific reason.
+</Tip>
+
+---
+
+## Business Rule Validation
+
+The `ReservationService.CreateAsync` method enforces all of the following rules and throws descriptive exceptions for each:
+
+| Rule | Error thrown |
+|------|-------------|
+| Client does not exist | `ArgumentException` |
+| Table does not exist | `ArgumentException` |
+| `guestCount` is 0 or negative | `ArgumentException` |
+| `guestCount` exceeds table capacity | `ArgumentException` |
+| Table's zone is inactive | `InvalidOperationException` |
+| Time window falls outside any active turn | `InvalidOperationException` |
+| Table has an overlapping `TableLock` | `InvalidOperationException` + auto waiting list |
+| Table has an overlapping non-cancelled `Reservation` | `InvalidOperationException` + auto waiting list |

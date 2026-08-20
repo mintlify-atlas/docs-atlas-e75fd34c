@@ -1,0 +1,231 @@
+---
+title: "API Error Handling and HTTP Status Codes Reference"
+sidebarTitle: "Error Handling"
+description: "Understand the Restaurant API's consistent JSON error format, global exception middleware, all HTTP status codes, and tips for diagnosing common failures."
+---
+
+The Restaurant API returns a single, predictable JSON error shape for every failure — regardless of which endpoint triggered it. A global exception middleware (`GlobalExceptionMiddleware`) intercepts all unhandled exceptions before the response leaves the server, maps them to the appropriate HTTP status code, and serialises the error into a consistent envelope. This means your client code only needs to handle one error format, and the `message` field always contains a human-readable explanation of exactly what went wrong.
+
+## Error Response Shape
+
+Every error — whether it is a business rule violation, an authentication failure, or an unexpected server crash — produces a response body in this form:
+
+```json
+{
+  "error": {
+    "code": 400,
+    "message": "Descriptive error message explaining what went wrong"
+  }
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `error.code` | `integer` | The HTTP status code (400, 401, 404, 500) |
+| `error.message` | `string` | Human-readable explanation of the error |
+
+<Note>
+  The `code` field inside `error` is the integer HTTP status code, not a symbolic string. The `Content-Type` of error responses is always `application/json`.
+</Note>
+
+---
+
+## How the Middleware Works
+
+`GlobalExceptionMiddleware` wraps the entire request pipeline. When any layer of the application throws an unhandled exception, the middleware catches it, logs it at the appropriate severity level, and writes a structured JSON response before the default ASP.NET error page can interfere.
+
+```
+Request ──► Controllers ──► Services ──► Data
+              │                │            │
+              └────────────────┴────────────┘
+                         exception thrown
+                               │
+                               ▼
+                  GlobalExceptionMiddleware
+                  ┌──────────────────────────┐
+                  │ UnauthorizedAccess → 401 │
+                  │ InvalidOperation  → 400  │
+                  │ KeyNotFound       → 404  │
+                  │ Exception         → 500  │
+                  └──────────────────────────┘
+                               │
+                               ▼
+                      JSON error response
+```
+
+The middleware is registered globally in the application pipeline so it covers every request, including those to endpoints that do not exist.
+
+<Tip>
+  For `500` errors the middleware logs the full exception with stack trace using `ILogger.LogError`. Check your application logs for detailed diagnostics when a 500 occurs in production — the error response body deliberately omits internal details for security reasons.
+</Tip>
+
+---
+
+## HTTP Status Code Reference
+
+<AccordionGroup>
+
+<Accordion title="400 Bad Request — Business Rule Violation">
+
+**Triggered by:** `InvalidOperationException` (and `ArgumentException` in services)
+
+A `400` response means the request was syntactically valid but violated a business rule. This is the most common error you will encounter. Read the `message` field carefully — each rule produces a distinct message.
+
+**Common causes:**
+
+| Scenario | Message |
+|----------|---------|
+| Table is locked and guest was added to waiting list | `"The table is currently locked. The client has been placed on the waiting list."` |
+| Table already has a conflicting reservation | `"The table is already reserved. The client has been placed on the waiting list."` |
+| Guest count exceeds table capacity | `"Guest count exceeds table capacity."` |
+| Zone is inactive | `"The zone of the table is not active."` |
+| Reservation time outside any active turn | `"Reservation time must fall inside a valid open turn."` |
+| Waiting list promotion during a lock window | `"The table has an active lock during the requested schedule."` |
+| Waiting list promotion with no active turn coverage | `"Waiting list promotion time falls outside a valid open turn."` |
+| Invalid waiting list status value | `"Invalid status: X. Valid values: EnEspera, Asignado, Cancelado."` |
+
+**Example response:**
+
+```json
+{
+  "error": {
+    "code": 400,
+    "message": "Guest count exceeds table capacity."
+  }
+}
+```
+
+</Accordion>
+
+<Accordion title="401 Unauthorized — Missing or Invalid JWT Token">
+
+**Triggered by:** `UnauthorizedAccessException`
+
+A `401` response means the request requires authentication and either no `Authorization` header was provided, the token is malformed, or the token has expired. All protected endpoints require a valid Bearer token obtained from `POST /api/auth/login`.
+
+**Common causes:**
+
+- Missing `Authorization: Bearer <token>` header
+- Expired JWT (tokens expire after the number of days set in `JwtSettings.ExpiryInDays`)
+- Accessing an Admin-only endpoint (e.g. creating tables or zones) with a non-Admin role
+
+**How to obtain a token:**
+
+```bash
+curl -X POST "http://localhost:5052/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "admin",
+    "password": "Admin123!"
+  }'
+```
+
+**Example error response:**
+
+```json
+{
+  "error": {
+    "code": 401,
+    "message": "You are not authorized to perform this action."
+  }
+}
+```
+
+**Using the token:**
+
+```bash
+curl "http://localhost:5052/api/reservations" \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+</Accordion>
+
+<Accordion title="404 Not Found — Resource Does Not Exist">
+
+**Triggered by:** `KeyNotFoundException` (middleware) or inline `{ "message": "..." }` from controllers
+
+A `404` response means the requested resource ID does not exist in the database. Responses generated by the global middleware use the standard `error` envelope. Some controllers additionally return inline `{ "message": "..." }` responses for `null` returns from service methods (e.g. `GET /api/reservations/{id}` when the ID is unknown).
+
+**Example — middleware envelope (KeyNotFoundException):**
+
+```json
+{
+  "error": {
+    "code": 404,
+    "message": "Reservation with ID 999 was not found."
+  }
+}
+```
+
+**Example — controller inline response:**
+
+```json
+{
+  "message": "Reservation not found."
+}
+```
+
+<Note>
+  When writing client code, handle both shapes for `404` responses: check for `response.error.message` first, then fall back to `response.message`.
+</Note>
+
+</Accordion>
+
+<Accordion title="500 Internal Server Error — Unhandled Exception">
+
+**Triggered by:** Any `Exception` not covered by the more specific handlers above
+
+A `500` response indicates something unexpected went wrong inside the server — a database connectivity issue, a null reference, an unhandled edge case, and so on. The response body deliberately uses a generic message to avoid leaking internal details.
+
+**Response body (always):**
+
+```json
+{
+  "error": {
+    "code": 500,
+    "message": "Ocurrió un error interno en el servidor."
+  }
+}
+```
+
+**Debugging steps:**
+
+1. Check the application log output — the middleware calls `_logger.LogError(ex, "Unhandled exception")` with the full stack trace
+2. Verify the SQL Server connection string in `appsettings.json` — most 500s in a fresh setup are caused by a missing database connection
+3. Ensure EF Core migrations have been applied — the app attempts `MigrateAsync()` on startup but will 500 on schema mismatches if it cannot connect
+4. Re-run with `dotnet run` in development mode to get verbose error output in the console
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Debugging Checklist
+
+<CardGroup cols={2}>
+  <Card title="Read the message field" icon="magnifying-glass">
+    Every `4xx` error includes a specific `message` describing the exact rule that was violated. Always log and display this field during development.
+  </Card>
+  <Card title="Check auth headers" icon="key">
+    `401` errors almost always mean a missing or expired token. Re-authenticate via `POST /api/auth/login` to get a fresh JWT.
+  </Card>
+  <Card title="Validate IDs before submitting" icon="database">
+    `400` errors from `ArgumentException` usually mean a `clientId`, `tableId`, or `statusId` that does not exist. Fetch lists first to confirm valid IDs.
+  </Card>
+  <Card title="Inspect server logs for 500s" icon="terminal">
+    `500` errors hide internal details in the response. The full exception with stack trace is always written to the application log — check there first.
+  </Card>
+</CardGroup>
+
+---
+
+## Content-Type and Response Headers
+
+All API responses, including errors, use:
+
+```
+Content-Type: application/json
+```
+
+Error responses are serialised with `camelCase` property names via `JsonNamingPolicy.CamelCase`. Do not expect `PascalCase` keys in error bodies.
